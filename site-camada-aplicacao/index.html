@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>A Camada de Aplicação — uma explicação visual</title>
+  <meta name="description" content="Uma introdução visual e interativa à camada de aplicação: HTTP, cookies, cache web, HTTP/2 e HTTP/3, e-mail, DNS, streaming de vídeo, CDNs e sockets." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="progress"></div>
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <svg id="hero-bg" aria-hidden="true"></svg>
+    <div class="hero-inner">
+      <p class="kicker">Redes de Computadores · Capítulo 2</p>
+      <h1>A Camada de <span class="hl-teal">Aplicação</span></h1>
+      <p class="subtitle">Como um clique vira mensagens, nomes viram endereços e vídeos chegam sem travar &mdash; uma requisição de cada vez.</p>
+      <p class="byline">Baseado em Kurose &amp; Ross, <em>Redes de Computadores: Uma Abordagem Top-Down</em>, 9ª ed.</p>
+      <div class="scroll-cue"><span>role para começar</span><div class="arrow"></div></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ INTRO ============ -->
+    <section class="prose">
+      <p class="lead">Toda vez que você abre uma página, manda uma mensagem ou assiste a um vídeo, um conjunto de <strong>protocolos da camada de aplicação</strong> entra em cena. Eles definem <em>quais mensagens</em> são trocadas, <em>em que ordem</em>, <em>com que formato</em> e <em>o que fazer</em> quando cada uma chega.</p>
+      <p>Nesta página vamos montar, peça por peça, a intuição por trás desses protocolos: os <span class="hl-teal">princípios</span> das aplicações de rede, a <span class="hl-coral">Web e o HTTP</span>, o <span class="hl-gold">e-mail</span>, o <span class="hl-violet">DNS</span>, o streaming de vídeo com CDNs e, por fim, como escrever sua própria aplicação com <strong>sockets</strong>.</p>
+      <nav class="chapters" aria-label="Seções">
+        <a href="#principios"><b>1</b>Princípios</a>
+        <a href="#web"><b>2</b>Web e HTTP</a>
+        <a href="#email"><b>3</b>E-mail</a>
+        <a href="#dns"><b>4</b>DNS</a>
+        <a href="#video"><b>5</b>Vídeo e CDNs</a>
+        <a href="#sockets"><b>6</b>Sockets</a>
+        <a href="#quiz"><b>?</b>Teste-se</a>
+      </nav>
+    </section>
+
+    <!-- ============ 1. PRINCÍPIOS ============ -->
+    <section class="section-title" id="principios">
+      <p class="part">Parte 1</p>
+      <h2>Princípios das aplicações de rede</h2>
+    </section>
+
+    <section class="scrolly" data-viz="principios">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Aplicações vivem na borda</h3>
+          <p>Escrever uma aplicação de rede é escrever programas que rodam em <strong>sistemas finais</strong> &mdash; notebooks, celulares, servidores &mdash; e se comunicam pela rede.</p>
+          <p>Você <em>não</em> precisa programar os roteadores do <span class="hl-muted">núcleo da rede</span>. Isso permite criar e espalhar novas aplicações rapidamente.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>Quem roda o quê</h3>
+          <p>Um host implementa a pilha completa de cinco camadas. Um roteador só vai até a <strong>camada de rede</strong>: ele encaminha datagramas, mas nunca “lê” o HTTP de ninguém.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Paradigma <span class="hl-coral">cliente-servidor</span></h3>
+          <p>O <strong>servidor</strong> é um host sempre ligado, com endereço IP permanente, geralmente em um data center. Os <strong>clientes</strong> se conectam a ele de forma intermitente, podem ter IP dinâmico e <em>não</em> falam diretamente entre si.</p>
+          <p class="ex">Exemplos: HTTP, IMAP, FTP.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Paradigma <span class="hl-teal">peer-to-peer</span></h3>
+          <p>Não há servidor sempre ligado. Pares arbitrários conversam diretamente, pedindo serviço e também <strong>oferecendo</strong> serviço uns aos outros.</p>
+          <p><strong>Autoescalabilidade:</strong> cada novo par traz demanda <em>e</em> capacidade. O preço é uma gestão complexa: pares entram, saem e trocam de IP.</p>
+          <p class="ex">Exemplo: compartilhamento de arquivos com BitTorrent.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>Processos e <span class="hl-gold">sockets</span></h3>
+          <p>Quem se comunica são <strong>processos</strong>: programas rodando dentro de um host. O processo que inicia o contato é o <em>cliente</em>; o que espera ser contatado é o <em>servidor</em>.</p>
+          <p>Um processo envia e recebe mensagens por um <strong>socket</strong>, que funciona como uma porta: a mensagem é empurrada para fora e a infraestrutura de transporte do outro lado a entrega no processo certo.</p>
+          <p>Para identificar o processo destino é preciso <strong>endereço IP + número de porta</strong>. Ex.: servidor HTTP em <code>128.119.245.12:80</code>.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3>O que uma aplicação precisa do transporte?</h3>
+          <p>Cada aplicação tem exigências diferentes em quatro eixos: <strong>integridade dos dados</strong>, <strong>temporização</strong>, <strong>vazão</strong> e <strong>segurança</strong>.</p>
+          <p>Transferir um arquivo não tolera perda nenhuma, mas aguenta esperar. Uma chamada de vídeo tolera alguma perda, mas não aguenta atraso.</p>
+        </div>
+        <div class="step" data-step="6">
+          <h3><span class="hl-teal">TCP</span> ou <span class="hl-coral">UDP</span>?</h3>
+          <p><strong>TCP</strong> oferece transporte confiável, controle de fluxo e de congestionamento e é orientado a conexão. Não oferece garantias de tempo, vazão mínima nem segurança.</p>
+          <p><strong>UDP</strong> é transferência de dados <em>não confiável</em>, sem nenhum desses extras. Por que existe? Porque é leve e deixa a aplicação decidir o que fazer, e é sobre ele que o HTTP/3 constrói o QUIC.</p>
+          <p class="ex">Segurança: o TLS roda <em>sobre</em> o TCP, na camada de aplicação, e oferece conexões criptografadas, integridade e autenticação.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-principios" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <div class="callout">
+        <p><strong>Um protocolo de aplicação define:</strong> os <em>tipos</em> de mensagem trocados (requisição, resposta), a <em>sintaxe</em> (campos e como são delimitados), a <em>semântica</em> (o significado de cada campo) e as <em>regras</em> de quando e como responder. Protocolos abertos (definidos em RFCs) como HTTP e SMTP permitem interoperabilidade; protocolos proprietários, como o do Skype ou do Zoom, não.</p>
+      </div>
+    </section>
+
+    <!-- ============ 2. WEB E HTTP ============ -->
+    <section class="section-title" id="web">
+      <p class="part">Parte 2</p>
+      <h2>A Web e o HTTP</h2>
+    </section>
+
+    <section class="scrolly" data-viz="http">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Uma página é feita de objetos</h3>
+          <p>Uma página web é um <strong>arquivo HTML base</strong> que referencia vários <strong>objetos</strong>: imagens, folhas de estilo, scripts, áudio. Cada objeto pode morar em um servidor diferente.</p>
+          <p>Cada objeto é endereçável por uma <strong>URL</strong>, composta por <span class="hl-coral">nome do host</span> e <span class="hl-teal">caminho</span>.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>HTTP: o protocolo da Web</h3>
+          <p>O <strong>HyperText Transfer Protocol</strong> segue o modelo cliente-servidor. O navegador <em>requisita</em> objetos; o servidor web os <em>envia</em> em respostas.</p>
+          <p>O HTTP usa <strong>TCP</strong> (porta 80). E é <strong>sem estado</strong>: o servidor não guarda nada sobre requisições anteriores do cliente.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Quanto custa um objeto? <span class="hl-gold">RTT</span></h3>
+          <p><strong>RTT</strong> (<em>round-trip time</em>) é o tempo para um pacote pequeno ir do cliente ao servidor e voltar.</p>
+          <p>Buscar um objeto exige <strong>1 RTT</strong> para abrir a conexão TCP e mais <strong>1 RTT</strong> para a requisição e os primeiros bytes da resposta, além do tempo de transmissão do arquivo:</p>
+          <p class="formula">tempo de resposta = 2·RTT + transmissão</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Não persistente vs. persistente</h3>
+          <p>No <span class="hl-coral">HTTP não persistente</span> (HTTP/1.0), cada objeto paga 2 RTTs, porque a conexão é aberta e fechada a cada vez. O SO ainda gasta recursos com cada conexão.</p>
+          <p>No <span class="hl-teal">HTTP persistente</span> (HTTP/1.1), o servidor deixa a conexão aberta e as próximas mensagens reaproveitam a mesma conexão. Com <em>pipelining</em>, basta cerca de <strong>1 RTT</strong> para todos os objetos referenciados.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-http" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: quanto tempo leva para carregar a página?</h3>
+      <p>Escolha quantos objetos a página referencia e o RTT até o servidor. A linha do tempo mostra as mensagens do modo selecionado e as barras comparam os quatro modos (o tempo de transmissão é ignorado).</p>
+    </section>
+    <section class="widget wide" id="w-rtt">
+      <div class="controls">
+        <label>Objetos referenciados <output id="rtt-n-out">5</output><input type="range" id="rtt-n" min="1" max="12" value="5" /></label>
+        <label>RTT <output id="rtt-r-out">100 ms</output><input type="range" id="rtt-r" min="20" max="300" step="10" value="100" /></label>
+        <div class="seg" id="rtt-mode">
+          <button data-mode="np" class="on">Não persistente</button>
+          <button data-mode="par">Não persistente, 5 paralelas</button>
+          <button data-mode="p">Persistente</button>
+          <button data-mode="pp">Persistente + pipelining</button>
+        </div>
+      </div>
+      <div class="widget-grid">
+        <svg id="rtt-timeline" viewBox="0 0 460 560"></svg>
+        <div>
+          <svg id="rtt-bars" viewBox="0 0 420 300"></svg>
+          <div class="readout" id="rtt-readout"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Anatomia de uma mensagem HTTP</h3>
+      <p>Mensagens HTTP (até a versão 1.1) são texto ASCII legível. Clique em cada parte para ver o que ela significa.</p>
+    </section>
+    <section class="widget wide" id="w-msg">
+      <div class="seg" id="msg-tabs">
+        <button data-tab="req" class="on">Requisição</button>
+        <button data-tab="res">Resposta</button>
+      </div>
+      <div class="widget-grid msg-grid">
+        <pre class="msg" id="msg-pre"></pre>
+        <div class="msg-info" id="msg-info"><p class="hint">← clique em uma linha da mensagem</p></div>
+      </div>
+      <div class="chips-wrap">
+        <div>
+          <p class="mini-label">Métodos</p>
+          <div class="chips" id="chips-methods"></div>
+        </div>
+        <div>
+          <p class="mini-label">Códigos de status</p>
+          <div class="chips" id="chips-status"></div>
+        </div>
+      </div>
+      <p class="chip-info" id="chip-info">Passe o mouse ou toque em um método ou código.</p>
+    </section>
+
+    <section class="section-sub prose">
+      <h3>Cookies: estado em cima de um protocolo sem estado</h3>
+      <p>Se o HTTP não guarda estado, como a loja lembra do seu carrinho? Com <strong>cookies</strong>, que têm quatro componentes: um cabeçalho <code>Set-cookie</code> na resposta, um cabeçalho <code>Cookie</code> nas requisições seguintes, um arquivo no navegador e um banco de dados no back-end do site.</p>
+    </section>
+
+    <section class="scrolly" data-viz="cookies">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Primeira visita</h3>
+          <p>Susan sempre acessa a Web do mesmo notebook. O navegador dela já tem um cookie do <em>ebay</em>. Ela visita a <strong>amazon</strong> pela primeira vez e envia uma requisição HTTP comum.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>O servidor cria uma identidade</h3>
+          <p>O servidor cria um ID único, <code>1678</code>, e uma entrada no banco de dados do back-end para esse ID. A resposta leva <code>Set-cookie: 1678</code> e o navegador guarda o cookie no arquivo.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Visitas seguintes</h3>
+          <p>Cada nova requisição para a amazon carrega <code>cookie: 1678</code>. O servidor consulta o banco e executa uma <strong>ação específica do cookie</strong>, como recomendações e carrinho de compras.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Uma semana depois…</h3>
+          <p>O cookie continua lá. O servidor reconhece Susan de imediato e mantém o <strong>estado</strong> entre transações, mesmo com o HTTP sem estado.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>Cookies de terceiros e rastreamento</h3>
+          <p>Uma página do <em>nytimes</em> embute um anúncio do <strong>AdX</strong>. O AdX define seu próprio cookie (<code>7493</code>) e recebe o <em>Referer</em> com a página visitada.</p>
+          <p>Dias depois, em <em>socks.com</em>, outro anúncio do AdX lê o mesmo cookie: agora ele conhece o histórico de navegação de Susan e pode exibir anúncios direcionados. O rastreamento é invisível para o usuário, e por isso navegadores modernos bloqueiam cookies de terceiros e leis como o GDPR/LGPD tratam esses dados como pessoais.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-cookies" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="section-sub prose">
+      <h3>Cache web (servidor proxy)</h3>
+      <p>Um <strong>cache web</strong> atende requisições sem envolver o servidor de origem. O navegador manda todas as requisições ao cache: se o objeto está lá, o cache o devolve; se não, busca na origem, guarda uma cópia e então entrega ao cliente. Ele é cliente e servidor ao mesmo tempo.</p>
+      <p>O cenário clássico: uma rede institucional com LAN de 1 Gbps ligada à Internet por um <strong>enlace de acesso de 1,54 Mbps</strong>. Navegadores pedem 15 objetos/s de 100 KB, ou seja, <strong>1,50 Mbps</strong> em média. O RTT do roteador até os servidores é de 2 s. Compare as opções:</p>
+    </section>
+    <section class="widget wide" id="w-cache">
+      <div class="controls">
+        <div class="seg" id="cache-opt">
+          <button data-opt="0" class="on">Situação atual</button>
+          <button data-opt="1">Opção 1: enlace de 154 Mbps</button>
+          <button data-opt="2">Opção 2: instalar cache</button>
+        </div>
+        <label id="hit-label" class="disabled">Taxa de acerto do cache <output id="hit-out">0,40</output><input type="range" id="hit" min="0" max="0.9" step="0.05" value="0.4" disabled /></label>
+      </div>
+      <div class="widget-grid">
+        <svg id="cache-svg" viewBox="0 0 560 380"></svg>
+        <div class="metrics">
+          <div class="metric"><span>Utilização do enlace de acesso</span><div class="gauge"><div id="g-util"></div></div><b id="m-util">0,97</b></div>
+          <div class="metric"><span>Utilização da LAN</span><div class="gauge"><div id="g-lan"></div></div><b id="m-lan">0,0015</b></div>
+          <div class="metric"><span>Atraso médio fim a fim</span><b class="big" id="m-delay">minutos</b></div>
+          <div class="metric"><span>Custo</span><b id="m-cost">—</b></div>
+          <p class="calc" id="m-calc"></p>
+        </div>
+      </div>
+    </section>
+    <section class="prose">
+      <p><strong>GET condicional.</strong> E se a cópia em cache estiver desatualizada? O cache envia a requisição com <code>If-modified-since: &lt;data&gt;</code>. Se o objeto não mudou, o servidor responde <code>304 Not Modified</code> sem corpo, sem retransmitir nada. O mesmo vale para o cache do próprio navegador.</p>
+    </section>
+
+    <section class="section-sub prose">
+      <h3>HTTP/2 e HTTP/3: acabando com a fila</h3>
+      <p>No HTTP/1.1, objetos em uma conexão são enviados em ordem de chegada (<em>FCFS</em>). Um objeto pequeno pode ficar preso atrás de um grande, o chamado <strong>bloqueio de cabeça de fila</strong> (<em>head-of-line blocking</em>, HOL). O HTTP/2 [RFC 7540] divide os objetos em <strong>quadros</strong> e intercala sua transmissão. Veja com 4 objetos: O1 grande, O2–O4 pequenos.</p>
+    </section>
+    <section class="widget wide" id="w-hol">
+      <div class="controls">
+        <div class="seg" id="hol-mode">
+          <button data-mode="h1" class="on">HTTP/1.1 (FCFS)</button>
+          <button data-mode="h2">HTTP/2 (quadros intercalados)</button>
+          <button data-mode="h3">HTTP/3 (QUIC)</button>
+        </div>
+        <button class="play" id="hol-play">▶ Transmitir</button>
+      </div>
+      <svg id="hol-svg" viewBox="0 0 900 380"></svg>
+      <p class="readout center" id="hol-readout">Pressione “Transmitir”.</p>
+    </section>
+    <section class="prose">
+      <p>O HTTP/2 ainda roda sobre <strong>uma única conexão TCP</strong>: se um segmento se perde, a recuperação trava <em>todos</em> os objetos. O <strong>HTTP/3</strong> resolve isso sobre o <strong>QUIC</strong>, um protocolo de aplicação sobre UDP que traz confiabilidade, controle de congestionamento e segurança <em>por stream</em>, e estabelece conexão e criptografia em um único RTT.</p>
+    </section>
+
+    <!-- ============ 3. E-MAIL ============ -->
+    <section class="section-title" id="email">
+      <p class="part">Parte 3</p>
+      <h2>E-mail: SMTP e IMAP</h2>
+    </section>
+    <section class="prose">
+      <p>O correio eletrônico tem três componentes: <strong>agentes de usuário</strong> (o leitor de e-mail), <strong>servidores de e-mail</strong> (com a caixa postal de cada usuário e uma fila de mensagens a enviar) e o protocolo <strong>SMTP</strong>, que transfere mensagens entre servidores via TCP na porta 25. Aperte o botão e acompanhe Alice enviando uma mensagem para Bob.</p>
+    </section>
+    <section class="widget wide" id="w-mail">
+      <div class="controls">
+        <button class="play" id="mail-play">▶ Enviar e-mail</button>
+        <span class="readout" id="mail-caption">Alice está prestes a escrever para bob@someschool.edu.</span>
+      </div>
+      <svg id="mail-svg" viewBox="0 60 900 220"></svg>
+      <pre class="transcript" id="mail-transcript"></pre>
+    </section>
+    <section class="prose">
+      <div class="compare">
+        <div>
+          <h4>HTTP</h4>
+          <ul><li>protocolo <strong>pull</strong>: o cliente puxa</li><li>cada objeto vai em sua própria mensagem de resposta</li><li>corpo pode ser binário</li></ul>
+        </div>
+        <div>
+          <h4>SMTP</h4>
+          <ul><li>protocolo <strong>push</strong>: o cliente empurra</li><li>vários objetos em uma mensagem multipartes</li><li>mensagem em ASCII de 7 bits; termina com <code>CRLF.CRLF</code></li></ul>
+        </div>
+      </div>
+      <p>O SMTP só <em>entrega</em> a mensagem no servidor do destinatário. Para <em>ler</em>, Bob usa <strong>IMAP</strong> [RFC 3501], com as mensagens guardadas no servidor e operações de busca, remoção e pastas, ou uma interface <strong>HTTP</strong> como Gmail e Outlook. Note também que <code>To:</code> e <code>From:</code> no cabeçalho da mensagem [RFC 5322] são diferentes dos comandos <code>MAIL FROM</code> e <code>RCPT TO</code> do SMTP.</p>
+    </section>
+
+    <!-- ============ 4. DNS ============ -->
+    <section class="section-title" id="dns">
+      <p class="part">Parte 4</p>
+      <h2>DNS: a lista telefônica da Internet</h2>
+    </section>
+    <section class="prose">
+      <p>Pessoas preferem nomes (<code>www.ufpe.br</code>); roteadores precisam de endereços IP de 32 bits. O <strong>Sistema de Nomes de Domínio</strong> faz essa tradução, e também oferece <em>aliases</em> de hosts e de servidores de e-mail e distribuição de carga entre servidores replicados. É um <strong>banco de dados distribuído</strong> em uma hierarquia de servidores, acessado por um protocolo de aplicação. É uma função central da Internet implementada na <em>borda</em>.</p>
+    </section>
+
+    <section class="scrolly" data-viz="dns">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Por que não centralizar?</h3>
+          <p>Um único servidor DNS seria um <strong>ponto único de falha</strong>, teria que aguentar um <strong>volume</strong> absurdo de tráfego (só a Comcast recebe ~600 bilhões de consultas por dia), ficaria <strong>longe</strong> de quase todo mundo e seria impossível de <strong>manter</strong>.</p>
+          <p class="ex">Resumo: não escala.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>Uma árvore de servidores</h3>
+          <p>O DNS é organizado como uma <strong>hierarquia</strong>. Para achar <code>www.amazon.com</code>, o cliente pergunta à <em>raiz</em> quem cuida de <code>.com</code>, pergunta ao servidor <code>.com</code> quem cuida de <code>amazon.com</code> e pergunta a este o IP de <code>www.amazon.com</code>.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3><span class="hl-gold">Servidores raiz</span></h3>
+          <p>O contato de último recurso. São <strong>13 servidores raiz lógicos</strong>, cada um replicado muitas vezes pelo mundo (cerca de 200 no Brasil e nos EUA). A ICANN gerencia o domínio raiz e o DNSSEC oferece autenticação e integridade.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3><span class="hl-teal">Servidores TLD</span></h3>
+          <p>Os servidores de domínio de topo (<em>Top-Level Domain</em>) cuidam de <code>.com</code>, <code>.org</code>, <code>.net</code>, <code>.edu</code> e dos domínios de país, como <code>.br</code>, <code>.uk</code> e <code>.fr</code>.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3><span class="hl-coral">Servidores autoritativos</span></h3>
+          <p>Os servidores DNS da própria organização, com o mapeamento oficial de seus hosts. Podem ser mantidos pela organização ou por um provedor.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3><span class="hl-violet">Servidor DNS local</span></h3>
+          <p>Não pertence estritamente à hierarquia. Cada ISP tem o seu, também chamado de <em>default name server</em>. Quando um host faz uma consulta, ela vai primeiro ao DNS local, que responde do cache ou age como <strong>proxy</strong> na hierarquia.</p>
+        </div>
+        <div class="step" data-step="6">
+          <h3>Consulta <span class="hl-violet">iterativa</span></h3>
+          <p>Um host em <code>engineering.nyu.edu</code> quer o IP de <code>gaia.cs.umass.edu</code>.</p>
+          <p>Em uma consulta iterativa, cada servidor responde com <em>“não sei, mas pergunte a este outro”</em>. É o DNS local quem faz todo o trabalho: raiz, TLD, autoritativo. São <strong>8 mensagens</strong>.</p>
+        </div>
+        <div class="step" data-step="7">
+          <h3>Consulta <span class="hl-coral">recursiva</span></h3>
+          <p>Na recursiva, cada servidor <em>repassa</em> a responsabilidade da resolução para o próximo. Isso coloca uma carga pesada nos níveis superiores da hierarquia, e por isso a raiz e os TLDs normalmente só respondem a consultas iterativas.</p>
+        </div>
+        <div class="step" data-step="8">
+          <h3>Cache e TTL</h3>
+          <p>Quando um servidor aprende um mapeamento, ele o guarda em <strong>cache</strong> e responde direto da próxima vez. As entradas expiram após um <strong>TTL</strong>. Endereços de servidores TLD costumam ficar em cache no DNS local, então a raiz raramente é visitada.</p>
+          <p class="ex">Cuidado: se um host muda de IP, a mudança só é conhecida por toda a Internet depois que todos os TTLs expiram.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-dns" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: resolva um nome</h3>
+      <p>Escolha um nome, o tipo de consulta e o estado do cache do DNS local. Cada salto custa um RTT diferente, porque o DNS local está perto e a raiz pode estar longe.</p>
+    </section>
+    <section class="widget wide" id="w-dns">
+      <div class="controls">
+        <label class="sel">Nome
+          <select id="dns-name">
+            <option value="gaia.cs.umass.edu">gaia.cs.umass.edu</option>
+            <option value="www.amazon.com">www.amazon.com</option>
+            <option value="www.ufpe.br">www.ufpe.br</option>
+            <option value="www.pbs.org">www.pbs.org</option>
+          </select>
+        </label>
+        <div class="seg" id="dns-mode"><button data-mode="it" class="on">Iterativa</button><button data-mode="rec">Recursiva</button></div>
+        <div class="seg" id="dns-cache"><button data-c="cold" class="on">Cache vazio</button><button data-c="tld">TLD em cache</button><button data-c="full">Nome em cache</button></div>
+        <button class="play" id="dns-play">▶ Resolver</button>
+      </div>
+      <div class="widget-grid">
+        <svg id="dns-svg" viewBox="0 0 800 600"></svg>
+        <ol class="log" id="dns-log"></ol>
+      </div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Registros de recursos (RR)</h3>
+      <p>O banco distribuído do DNS armazena <strong>registros de recursos</strong> no formato <code>(nome, valor, tipo, ttl)</code>. O significado de <em>nome</em> e <em>valor</em> depende do tipo:</p>
+      <div class="rr-grid" id="rr-grid"></div>
+      <div class="callout">
+        <p><strong>Mensagens DNS</strong> de consulta e de resposta têm o mesmo formato: um cabeçalho com identificação de 16 bits (a resposta usa o mesmo ID da consulta) e flags (consulta/resposta, recursão desejada, recursão disponível, resposta autoritativa), seguido de perguntas, respostas, registros autoritativos e informações adicionais. O DNS usa principalmente <strong>UDP na porta 53</strong>.</p>
+        <p><strong>Segurança:</strong> ataques DDoS contra a raiz até hoje não tiveram sucesso, graças a filtragem e cache. Ataques a TLDs são mais perigosos. O <em>envenenamento de cache</em> injeta respostas falsas, e o <strong>DNSSEC</strong> [RFC 4033] oferece autenticação contra isso.</p>
+      </div>
+    </section>
+
+    <!-- ============ 5. VÍDEO E CDNs ============ -->
+    <section class="section-title" id="video">
+      <p class="part">Parte 5</p>
+      <h2>Streaming de vídeo e CDNs</h2>
+    </section>
+    <section class="prose">
+      <p>O tráfego de vídeo é o maior consumidor de banda da Internet: Netflix e YouTube somavam mais de um terço do tráfego residencial nos EUA. Os desafios são <strong>escala</strong> (cerca de 1 bilhão de usuários) e <strong>heterogeneidade</strong>: cada usuário tem uma capacidade diferente, com e sem fio, e ela muda com o tempo.</p>
+      <p>Um vídeo é uma sequência de imagens (por exemplo, 24 ou 30 por segundo), e codificadores exploram redundância <em>espacial</em> (dentro da imagem) e <em>temporal</em> (entre imagens) para reduzir bits. Em <strong>CBR</strong> a taxa de codificação é fixa; em <strong>VBR</strong> ela varia conforme a cena.</p>
+      <p>O <strong>DASH</strong> (<em>Dynamic, Adaptive Streaming over HTTP</em>) divide o vídeo em blocos, cada um codificado em várias taxas, listados em um <em>arquivo de manifesto</em>. A inteligência fica no <strong>cliente</strong>: ele estima a banda disponível e decide <em>quando</em> pedir um bloco, <em>qual taxa</em> pedir e <em>de onde</em> buscar. Rode a simulação:</p>
+    </section>
+    <section class="widget wide" id="w-dash">
+      <div class="controls">
+        <div class="seg" id="dash-trace"><button data-t="osc" class="on">Banda oscilante</button><button data-t="drop">Queda brusca</button><button data-t="stable">Banda estável</button></div>
+        <div class="seg" id="dash-mode"><button data-m="dash" class="on">DASH adaptativo</button><button data-m="fixed">Taxa fixa (5 Mbps)</button></div>
+        <button class="play" id="dash-play">▶ Reproduzir</button>
+      </div>
+      <svg id="dash-svg" viewBox="0 0 900 430"></svg>
+      <div class="stats" id="dash-stats"></div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">CDNs: levando o conteúdo para perto do usuário</h3>
+      <p>Um único “mega-servidor” seria ponto único de falha, gargalo e estaria longe da maioria dos clientes. As <strong>redes de distribuição de conteúdo</strong> (CDNs) guardam cópias do conteúdo em muitos sites geograficamente distribuídos. Há duas filosofias:</p>
+    </section>
+    <section class="widget wide" id="w-cdn">
+      <div class="controls">
+        <div class="seg" id="cdn-mode"><button data-m="deep" class="on">Enter deep (Akamai)</button><button data-m="home">Bring home (Limelight)</button></div>
+      </div>
+      <div class="widget-grid">
+        <svg id="cdn-svg" viewBox="0 0 560 360"></svg>
+        <div class="cdn-text" id="cdn-text"></div>
+      </div>
+    </section>
+    <section class="prose">
+      <ol class="flow">
+        <li>Bob navega pelo site da Netflix e escolhe um título.</li>
+        <li>A página (servida pela própria Netflix) devolve o <strong>manifesto</strong> com as URLs dos blocos nos servidores da CDN.</li>
+        <li>O DNS resolve o nome para o servidor de CDN mais adequado. A CDN pode inclusive redirecionar via DNS (<code>CNAME</code>) para outra empresa, como a KingCDN.</li>
+        <li>O cliente DASH busca os blocos do servidor escolhido, adaptando a taxa. Se a rota congestionar, ele pode trocar de servidor.</li>
+      </ol>
+      <p>A CDN faz um <em>over-the-top</em> (OTT): roda sobre a Internet sem controle da rede, e precisa decidir que conteúdo colocar em cada nó, de qual nó servir cada cliente e a que taxa.</p>
+    </section>
+
+    <!-- ============ 6. SOCKETS ============ -->
+    <section class="section-title" id="sockets">
+      <p class="part">Parte 6</p>
+      <h2>Programação com sockets</h2>
+    </section>
+    <section class="prose">
+      <p>Um <strong>socket</strong> é a porta entre o processo de aplicação e o protocolo de transporte fim a fim. Vamos montar a aplicação do livro: o cliente lê uma linha do teclado e envia ao servidor; o servidor converte para maiúsculas e devolve. Avance passo a passo e compare <strong>UDP</strong> (sem conexão: cada datagrama leva o endereço de destino) com <strong>TCP</strong> (o cliente conecta e o servidor cria um socket novo para cada cliente).</p>
+    </section>
+    <section class="widget wide" id="w-sock">
+      <div class="controls">
+        <div class="seg" id="sock-proto"><button data-p="udp" class="on">UDP</button><button data-p="tcp">TCP</button></div>
+        <button class="play ghost" id="sock-prev">◀</button>
+        <button class="play" id="sock-next">Próximo passo ▶</button>
+        <span class="readout" id="sock-step"></span>
+      </div>
+      <div class="sock-grid">
+        <div><p class="mini-label">cliente.py</p><pre class="code" id="code-cli"></pre></div>
+        <svg id="sock-svg" viewBox="0 0 300 420"></svg>
+        <div><p class="mini-label">servidor.py</p><pre class="code" id="code-srv"></pre></div>
+      </div>
+      <p class="readout center" id="sock-caption"></p>
+    </section>
+
+    <!-- ============ QUIZ ============ -->
+    <section class="section-title" id="quiz">
+      <p class="part">Revisão</p>
+      <h2>Teste seu conhecimento</h2>
+    </section>
+    <section class="prose">
+      <p>Algumas perguntas no estilo de prova. Clique em uma alternativa para ver a explicação.</p>
+      <div id="quiz-box"></div>
+      <p class="score" id="quiz-score"></p>
+    </section>
+
+    <section class="prose recap">
+      <h3>Em resumo</h3>
+      <ul>
+        <li>Arquiteturas: <strong>cliente-servidor</strong> e <strong>P2P</strong>. Processos se comunicam por <strong>sockets</strong>, identificados por IP + porta.</li>
+        <li>Requisitos de serviço: confiabilidade, vazão, atraso, segurança. <strong>TCP</strong> é confiável e orientado a conexão; <strong>UDP</strong> não é confiável e usa datagramas.</li>
+        <li>Protocolos: <strong>HTTP</strong> (persistente, cookies, cache, HTTP/2 e /3), <strong>SMTP/IMAP</strong>, <strong>DNS</strong>, streaming com <strong>DASH</strong> e <strong>CDNs</strong>.</li>
+        <li>Padrões recorrentes: troca de mensagens de <em>requisição/resposta</em>; mensagens com <em>cabeçalho</em> (dados sobre os dados) e <em>dados</em>; estado centralizado vs. descentralizado; confiabilidade e segurança; complexidade empurrada para a <em>borda</em> da rede.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Feito para estudo da disciplina de Redes de Computadores (CIn/UFPE).</p>
+    <p>Conteúdo baseado nos slides do Cap. 2 de J. F. Kurose e K. W. Ross, <em>Computer Networking: A Top-Down Approach</em>, 9ª ed., Pearson, 2025. Estilo de explicação visual inspirado no projeto MLU-Explain.</p>
+  </footer>
+</body>
+</html>
