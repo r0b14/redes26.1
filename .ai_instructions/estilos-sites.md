@@ -103,4 +103,7 @@ Implementação: `site-camada-rede-dados/` (Cap. 4). **Kit reaproveitável**: co
    bloqueia a recarga de todas as rotas.
 3. O usuário cria na Cloudflare o registro A `<sub>` → `189.24.29.107` (proxy ligado). O
    curinga `*` aponta para um túnel (erro 1033), então cada subdomínio precisa de um registro próprio.
+   Depois que o registro existir, se a Cloudflare der **525**, é porque o Caddy está em espera
+   após as tentativas de certificado que falharam. Remova o alias `sslip.io` do bloco (validando
+   antes): a mudança recarrega a configuração e o certificado sai em segundos.
 4. Commits sem a linha `Co-Authored-By`.
