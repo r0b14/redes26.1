@@ -13,6 +13,10 @@ Repositório dedicado aos estudos, resumos e atividades práticas da disciplina 
   - **`template.tex`**: Template básico LaTeX contendo preâmbulo unificado, margens ajustadas (`bottom=1.3cm`) e paginação no canto direito.
   - **`instructions.md`**: Regras detalhadas de mapeamento de elementos e caixas de destaque (`tcolorbox`).
   - **`convert_md_to_tex.py`**: Script em Python para realizar a pré-conversão automatizada dos elementos Markdown para a sintaxe do LaTeX.
+- **`site-camada-*/`**: Páginas interativas (explicações visuais) por capítulo, publicadas na VPS:
+  - **Estilo 1** (editorial quente): `site-camada-aplicacao/` (Cap. 2) e `site-camada-transporte/` (Cap. 3).
+  - **Estilo 2** (caderno técnico): `site-camada-rede-dados/` (Cap. 4, plano de dados), com kit reaproveitável `styles.css` + `base.js`.
+  - Regras dos dois estilos e passo a passo de publicação: **`.ai_instructions/estilos-sites.md`**. Basta pedir *"crie o site do Cap. X no estilo 1"* (ou *estilo 2*).
 - **`.github/copilot-instructions.md`**: Diretrizes de comportamento e formatação para o GitHub Copilot.
 - **`.cursorrules`**: Regras de comportamento globais para o editor Cursor.
 
