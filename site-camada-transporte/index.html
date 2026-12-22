@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>A Camada de Transporte — uma explicação visual</title>
+  <meta name="description" content="Uma introdução visual e interativa à camada de transporte: multiplexação, UDP, checksum, transferência confiável (rdt, Go-Back-N, Selective Repeat), TCP, controle de fluxo, controle de congestionamento, CUBIC, BBR e QUIC." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1" />
+  <link rel="stylesheet" href="styles.css?v=1" />
+  <script src="vendor/d3.min.js?v=7.9.0" defer></script>
+  <script src="app.js?v=1" defer></script>
+</head>
+<body>
+  <div id="progress"></div>
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <svg id="hero-bg" aria-hidden="true"></svg>
+    <div class="hero-inner">
+      <p class="kicker">Redes de Computadores · Capítulo 3</p>
+      <h1>A Camada de <span class="hl-coral">Transporte</span></h1>
+      <p class="subtitle">Como a Internet entrega mensagens ao processo certo, recupera pacotes perdidos e divide a banda entre milhões de conexões &mdash; sem nunca ver o que acontece no meio do caminho.</p>
+      <p class="byline">Baseado em Kurose &amp; Ross, <em>Redes de Computadores: Uma Abordagem Top-Down</em>, 9ª ed.</p>
+      <div class="scroll-cue"><span>role para começar</span><div class="arrow"></div></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ INTRO ============ -->
+    <section class="prose">
+      <p class="lead">A camada de rede leva pacotes de um <strong>host</strong> a outro, no esquema de <em>melhor esforço</em>: eles podem se perder, chegar fora de ordem ou corrompidos. A <strong>camada de transporte</strong> fica logo acima e transforma esse serviço numa comunicação entre <strong>processos</strong>, às vezes confiável e sempre feita de forma a não afogar a rede.</p>
+      <p>Vamos montar, peça por peça: o que o transporte faz, como a <span class="hl-teal">multiplexação</span> entrega cada segmento ao socket certo, o <span class="hl-coral">UDP</span>, os <span class="hl-gold">princípios da transferência confiável</span>, o <span class="hl-violet">TCP</span> e, por fim, o <strong>controle de congestionamento</strong> que mantém a Internet de pé.</p>
+      <nav class="chapters" aria-label="Seções">
+        <a href="#fundamentos"><b>0</b>O que é transporte</a>
+        <a href="#mux"><b>1</b>Multiplexação</a>
+        <a href="#udp"><b>2</b>UDP</a>
+        <a href="#rdt"><b>3</b>Transferência confiável</a>
+        <a href="#tcp"><b>4</b>TCP</a>
+        <a href="#congestionamento"><b>5</b>Congestionamento</a>
+        <a href="#tcpcc"><b>6</b>Congestionamento no TCP</a>
+        <a href="#evolucao"><b>7</b>QUIC</a>
+        <a href="#quiz"><b>?</b>Teste-se</a>
+      </nav>
+    </section>
+
+    <!-- ============ 0. FUNDAMENTOS ============ -->
+    <section class="section-title" id="fundamentos">
+      <p class="part">Parte 0</p>
+      <h2>O que a camada de transporte faz</h2>
+    </section>
+
+    <section class="scrolly" data-viz="base">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Comunicação <span class="hl-teal">lógica</span> entre processos</h3>
+          <p>Para os dois <span class="term" data-g="processo">processos</span> nas pontas, é como se existisse um cano direto entre eles. Na realidade, cada <span class="term" data-g="segmento">segmento</span> desce a pilha, atravessa roteadores e sobe do outro lado.</p>
+          <p>Os protocolos de transporte rodam <strong>só nos sistemas finais</strong>. Os roteadores no meio nem olham para o cabeçalho de transporte.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>A analogia das duas casas</h3>
+          <p>Doze crianças na casa da Ana escrevem cartas para doze crianças na casa do Beto. A Ana junta todas as cartas e entrega ao correio. O Beto recebe o pacote e distribui cada carta ao irmão certo.</p>
+          <p><strong>Casas</strong> = hosts · <strong>crianças</strong> = processos · <strong>cartas</strong> = mensagens · <strong>Ana e Beto</strong> = protocolo de transporte · <strong>correio</strong> = camada de rede.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Rede &times; transporte</h3>
+          <p>A <span class="hl-violet">camada de rede</span> faz a comunicação entre <strong>hosts</strong>, identificados por endereço IP. O correio entrega na casa, não na criança.</p>
+          <p>A <span class="hl-teal">camada de transporte</span> faz a comunicação entre <strong>processos</strong>, identificados por <span class="term" data-g="porta">porta</span>. Ela depende do serviço da rede e o <em>aprimora</em>.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Ações do remetente</h3>
+          <p>O transporte recebe uma mensagem da aplicação, define os valores dos campos do cabeçalho, cria o <strong>segmento</strong> e o entrega ao IP.</p>
+          <p class="ex">Mensagens grandes podem ser quebradas em vários segmentos.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>Ações do destinatário</h3>
+          <p>Do outro lado, o transporte recebe o segmento do IP, confere os valores do cabeçalho, extrai a mensagem e a <strong>demultiplexa</strong>: entrega pelo socket ao processo certo.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3><span class="hl-teal">TCP</span> e <span class="hl-coral">UDP</span></h3>
+          <p>A Internet oferece dois protocolos de transporte às aplicações. O <strong>TCP</strong> entrega de forma confiável e em ordem, com controle de fluxo, controle de congestionamento e estabelecimento de conexão. O <strong>UDP</strong> é uma extensão “sem frescuras” do IP de melhor esforço: não confiável e sem ordem.</p>
+          <p>Nenhum dos dois oferece <strong>garantia de atraso</strong> nem <strong>garantia de banda</strong>.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-base" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Glossário de bolso</h3>
+      <p>Passe o mouse (ou toque) em cada cartão para ver a analogia. Ao longo da página, termos <span class="term" data-g="segmento">sublinhados assim</span> mostram a definição quando você para o mouse sobre eles.</p>
+    </section>
+    <section class="gloss-grid" id="gloss"></section>
+
+    <!-- ============ 1. MULTIPLEXAÇÃO ============ -->
+    <section class="section-title" id="mux">
+      <p class="part">Parte 1</p>
+      <h2>Multiplexação e demultiplexação</h2>
+    </section>
+
+    <section class="scrolly" data-viz="demux">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>A pergunta</h3>
+          <p>Um segmento acaba de chegar ao seu computador. Como o transporte sabe que ele é do <strong>navegador</strong>, e não do Netflix ou do Skype?</p>
+          <p><strong>Demultiplexar</strong> (no destino) é usar as informações do cabeçalho para entregar cada segmento ao socket certo. <strong>Multiplexar</strong> (na origem) é juntar dados de vários sockets, acrescentando o cabeçalho que será usado depois na demultiplexação.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>O que vai no cabeçalho</h3>
+          <p>Cada datagrama IP tem um <strong>IP de origem</strong> e um <strong>IP de destino</strong> e carrega <em>um</em> segmento de transporte. Cada segmento tem uma <strong>porta de origem</strong> e uma <strong>porta de destino</strong>, 16 bits cada.</p>
+          <p>O host usa endereços IP e números de porta para direcionar o segmento ao socket apropriado.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>UDP: só a porta de destino</h3>
+          <p>Ao criar um socket UDP você fixa uma porta local (<code>bind(..., 6428)</code>). Quando um segmento UDP chega, o host olha a <strong>porta de destino</strong> e o entrega ao socket com essa porta.</p>
+          <p>Segmentos com a mesma porta de destino, mas origens diferentes, vão para o <strong>mesmo socket</strong>.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>TCP: a <span class="hl-gold">quádrupla</span></h3>
+          <p>Um socket TCP é identificado por quatro valores: <strong>IP e porta de origem, IP e porta de destino</strong>. O destinatário usa os quatro para escolher o socket.</p>
+          <p>Um servidor web atende muitos clientes na mesma porta 80, mas cada conexão tem seu próprio socket. Os três segmentos da figura vão para B:80 e caem em sockets diferentes.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>Resumo</h3>
+          <p>Multiplexação e demultiplexação se baseiam em campos dos cabeçalhos do segmento e do datagrama. O <strong>UDP</strong> demultiplexa só pela porta de destino; o <strong>TCP</strong>, pela quádrupla.</p>
+          <p class="ex">A mesma ideia aparece em todas as camadas: o enlace entrega ao protocolo de rede certo, o IP entrega ao TCP ou ao UDP, e assim por diante.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-demux" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: seja o demultiplexador</h3>
+      <p>Escolha o protocolo e envie segmentos de clientes diferentes para o servidor B. No UDP, todos caem no mesmo socket. No TCP, o primeiro segmento de cada quádrupla nova cria um socket só para aquela conexão.</p>
+    </section>
+    <section class="widget wide" id="w-demux">
+      <div class="controls">
+        <div class="seg" id="dmx-proto"><button data-p="udp" class="on">UDP (porta 6428)</button><button data-p="tcp">TCP (porta 80)</button></div>
+        <div class="seg" id="dmx-send">
+          <button data-c="A" data-port="9157">enviar de A:9157</button>
+          <button data-c="C" data-port="5775">de C:5775</button>
+          <button data-c="C" data-port="9157">de C:9157</button>
+          <button data-c="D" data-port="9157">de D:9157</button>
+        </div>
+        <button class="play ghost" id="dmx-reset">Limpar</button>
+      </div>
+      <svg id="dmx-svg" viewBox="0 0 900 360"></svg>
+      <p class="readout center" id="dmx-cap">Envie um segmento.</p>
+    </section>
+
+    <!-- ============ 2. UDP ============ -->
+    <section class="section-title" id="udp">
+      <p class="part">Parte 2</p>
+      <h2>UDP: transporte sem conexão</h2>
+    </section>
+    <section class="prose">
+      <p>O UDP [RFC 768] é o protocolo de transporte “sem frescuras”. Ele oferece serviço de <strong>melhor esforço</strong>: segmentos podem se perder ou chegar fora de ordem. Não há <em>handshake</em> entre remetente e destinatário, e cada segmento é tratado de forma independente dos outros.</p>
+      <div class="compare">
+        <div>
+          <h4>Por que existe o UDP?</h4>
+          <ul>
+            <li>sem estabelecimento de conexão, que custaria um RTT</li>
+            <li>simples: nenhum estado de conexão no remetente nem no destinatário</li>
+            <li>cabeçalho pequeno: só 8 bytes</li>
+            <li>sem controle de congestionamento: envia tão rápido quanto quiser e funciona mesmo com a rede congestionada</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Quem usa</h4>
+          <ul>
+            <li>streaming e chamadas de áudio/vídeo (toleram perda, sensíveis à taxa)</li>
+            <li>DNS e SNMP</li>
+            <li>HTTP/3, que roda sobre o QUIC</li>
+            <li>se for preciso confiabilidade sobre UDP, ela e o controle de congestionamento são acrescentados <strong>na camada de aplicação</strong></li>
+          </ul>
+        </div>
+      </div>
+      <h3 class="widget-title">O cabeçalho UDP</h3>
+      <p>Só quatro campos de 16 bits. Clique em cada um.</p>
+    </section>
+    <section class="widget wide" id="w-udp">
+      <div class="widget-grid hdr-grid">
+        <div class="hdr" id="udp-hdr"></div>
+        <div class="msg-info" id="udp-info"><p class="hint">Clique em um campo do cabeçalho.</p></div>
+      </div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: o checksum da Internet</h3>
+      <p>O remetente trata o conteúdo do segmento como uma sequência de inteiros de 16 bits e os soma em <strong>complemento de 1</strong>: se sobrar um “vai-um” no bit mais significativo, ele é somado de volta ao resultado (<em>wraparound</em>). O checksum é o complemento dessa soma. O destinatário refaz a conta: se o resultado não bater, houve erro.</p>
+      <p>Clique nos bits das palavras <em>enviadas</em> para mudá-las. Clique nos bits <em>recebidos</em> para simular erros no caminho.</p>
+    </section>
+    <section class="widget wide" id="w-ck">
+      <div class="controls">
+        <div class="seg" id="ck-preset">
+          <button data-k="book" class="on">exemplo do livro</button>
+          <button data-k="one">1 bit trocado</button>
+          <button data-k="two">2 bits que se cancelam</button>
+        </div>
+      </div>
+      <div class="ck-grid" id="ck-grid"></div>
+      <p class="readout center" id="ck-verdict"></p>
+    </section>
+
+    <!-- ============ 3. RDT ============ -->
+    <section class="section-title" id="rdt">
+      <p class="part">Parte 3</p>
+      <h2>Princípios da transferência confiável</h2>
+    </section>
+    <section class="prose">
+      <p>Como construir um canal <strong>confiável</strong> em cima de um canal que corrompe e perde pacotes? Vamos desenvolver o protocolo <em>rdt</em> (<em>reliable data transfer</em>) aos poucos, piorando o canal a cada versão. A dificuldade central: <strong>remetente e destinatário não conhecem o “estado” um do outro</strong>, a menos que ele seja comunicado por uma mensagem.</p>
+    </section>
+
+    <section class="scrolly" data-viz="rdt">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>A abstração</h3>
+          <p>A aplicação quer um <strong>canal confiável</strong>: nenhum bit corrompido, nenhum dado perdido, tudo na ordem em que foi enviado.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>A implementação</h3>
+          <p>Por baixo, o canal é <strong>não confiável</strong>. O rdt roda nas duas pontas e conversa por quatro interfaces: <code>rdt_send()</code> chamada pela aplicação; <code>udt_send()</code> para jogar um pacote no canal não confiável; <code>rdt_rcv()</code> quando um pacote chega; <code>deliver_data()</code> para entregar dados à camada de cima.</p>
+          <p class="ex">A complexidade do protocolo depende (muito) do que o canal pode fazer: perder, corromper, reordenar.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>rdt1.0: canal perfeito</h3>
+          <p>Se o canal não erra nem perde nada, o protocolo é trivial: o remetente empacota e envia; o destinatário extrai e entrega.</p>
+          <p>Os protocolos são especificados com <strong>máquinas de estados finitos</strong> (FSM): em cada estado, um evento dispara ações e leva ao próximo estado.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>rdt2.0: bits trocados</h3>
+          <p>Agora o canal pode inverter bits. O <strong>checksum</strong> detecta o erro; para recuperar, o destinatário responde com <strong>ACK</strong> (“chegou certo”) ou <strong>NAK</strong> (“chegou com erro”), e o remetente retransmite ao receber um NAK.</p>
+          <p>É um protocolo <strong>pare e espere</strong>: envia um pacote e espera a resposta.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>A falha fatal e o <span class="hl-gold">número de sequência</span></h3>
+          <p>E se o próprio ACK/NAK vier corrompido? O remetente não sabe o que aconteceu. Se retransmitir, pode criar uma <strong>duplicata</strong>.</p>
+          <p>Solução (rdt2.1): numerar cada pacote. Com pare e espere, dois números bastam: <strong>0 e 1</strong>. O destinatário descarta duplicatas e só reenvia o ACK.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3>rdt2.2: sem NAK</h3>
+          <p>Mesmo efeito, só com ACKs: em vez de NAK, o destinatário confirma <strong>o último pacote que recebeu bem</strong>, informando o número de sequência. Um <strong>ACK duplicado</strong> tem o mesmo efeito de um NAK: retransmitir.</p>
+          <p class="ex">O TCP usa essa abordagem e não tem NAK.</p>
+        </div>
+        <div class="step" data-step="6">
+          <h3>rdt3.0: perdas e o <span class="hl-coral">temporizador</span></h3>
+          <p>O canal agora também perde pacotes (dados ou ACKs). O remetente espera um tempo “razoável” e, se o ACK não chegar, <strong>retransmite</strong>. Isso exige um temporizador regressivo.</p>
+          <p>Se o pacote só se atrasou, a retransmissão vira duplicata, e os números de sequência já resolvem isso.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-rdt" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: o rdt3.0 em ação</h3>
+      <p>Os quatro cenários clássicos do protocolo de bit alternante. Repare como o número de sequência resolve as duplicatas e como um timeout prematuro gera trabalho à toa.</p>
+    </section>
+    <section class="widget wide" id="w-rdt3">
+      <div class="controls">
+        <div class="seg" id="rdt3-sc">
+          <button data-s="a" class="on">(a) sem perda</button>
+          <button data-s="b">(b) perda de pacote</button>
+          <button data-s="c">(c) perda de ACK</button>
+          <button data-s="d">(d) timeout prematuro</button>
+        </div>
+        <button class="play" id="rdt3-play">▶ Reproduzir</button>
+      </div>
+      <svg id="rdt3-svg" viewBox="0 0 800 560"></svg>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">O desempenho do pare e espere é péssimo</h3>
+      <p>Exemplo do livro: enlace de 1 Gbps, 15 ms de atraso de propagação, pacotes de 8000 bits. Transmitir leva só <code>L/R = 8 µs</code>, mas depois o remetente fica parado um RTT inteiro esperando o ACK. A <strong>utilização</strong> é a fração do tempo em que o remetente está de fato transmitindo:</p>
+      <p class="formula">U = N · (L/R) / (RTT + L/R)</p>
+      <p>Com <strong>pipelining</strong>, o remetente manda N pacotes “em voo” antes de receber os ACKs. Mexa nos controles.</p>
+    </section>
+    <section class="widget wide" id="w-util">
+      <div class="controls">
+        <label>Taxa do enlace R <output id="u-r-o"></output><input type="range" id="u-r" min="0" max="4" step="0.01" value="3" /></label>
+        <label>Atraso de propagação <output id="u-d-o"></output><input type="range" id="u-d" min="1" max="150" step="1" value="15" /></label>
+        <label>Tamanho do pacote L <output id="u-l-o"></output><input type="range" id="u-l" min="1000" max="12000" step="500" value="8000" /></label>
+        <label>Pacotes em voo N <output id="u-n-o"></output><input type="range" id="u-n" min="0" max="5" step="0.01" value="0" /></label>
+      </div>
+      <svg id="u-svg" viewBox="0 0 900 230"></svg>
+      <div class="stats" id="u-stats"></div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: Go-Back-N &times; Selective Repeat</h3>
+      <p>Os dois protocolos com pipelining mantêm uma <strong>janela</strong> de até N pacotes enviados e ainda não confirmados.</p>
+      <ul>
+        <li><strong>Go-Back-N:</strong> ACK <em>cumulativo</em> (ACK n confirma tudo até n). Um temporizador para o pacote mais antigo em voo; no timeout, retransmite <em>ele e todos os seguintes</em> da janela. O destinatário descarta o que chega fora de ordem.</li>
+        <li><strong>Selective Repeat:</strong> o destinatário confirma <em>cada</em> pacote e guarda em buffer os que chegam fora de ordem. Um temporizador por pacote; no timeout, retransmite <em>só aquele</em>.</li>
+      </ul>
+      <p>Clique nos números da janela do remetente para escolher quais pacotes se perdem na primeira transmissão.</p>
+    </section>
+    <section class="widget wide" id="w-gbn">
+      <div class="controls">
+        <div class="seg" id="gbn-proto"><button data-p="gbn" class="on">Go-Back-N</button><button data-p="sr">Selective Repeat</button></div>
+        <label>Janela N <output id="gbn-n-o">4</output><input type="range" id="gbn-n" min="1" max="7" step="1" value="4" /></label>
+        <button class="play" id="gbn-play">▶ Reproduzir</button>
+        <button class="play ghost" id="gbn-step">Passo</button>
+      </div>
+      <div class="widget-grid gbn-grid">
+        <svg id="gbn-svg" viewBox="0 0 640 640"></svg>
+        <div>
+          <p class="mini-label">eventos</p>
+          <ol class="log" id="gbn-log"></ol>
+        </div>
+      </div>
+      <div class="stats" id="gbn-stats"></div>
+    </section>
+
+    <section class="prose">
+      <div class="callout">
+        <p><strong>O dilema do Selective Repeat.</strong> Com números de sequência 0, 1, 2, 3 e janela de tamanho 3, o destinatário não consegue distinguir um pacote 0 <em>novo</em> de uma <em>retransmissão</em> do pacote 0 antigo: nos dois casos ele vê exatamente a mesma coisa. Para evitar a confusão, o tamanho da janela deve ser <strong>no máximo metade</strong> do espaço de números de sequência.</p>
+      </div>
+    </section>
+
+    <!-- ============ 4. TCP ============ -->
+    <section class="section-title" id="tcp">
+      <p class="part">Parte 4</p>
+      <h2>TCP: transporte orientado a conexão</h2>
+    </section>
+    <section class="prose">
+      <p>O TCP [RFCs 793, 1122, 2018, 5681, 7323] junta tudo o que vimos: números de sequência, ACKs cumulativos, temporizador, pipelining. Ele é <strong>ponto a ponto</strong> (um remetente, um destinatário), entrega um <strong>fluxo de bytes</strong> confiável e em ordem, sem fronteiras de mensagem, é <strong>full duplex</strong> e <strong>orientado a conexão</strong>: um <em>handshake</em> inicializa o estado dos dois lados antes de trocar dados.</p>
+      <h3 class="widget-title">A estrutura do segmento TCP</h3>
+      <p>Clique em cada campo.</p>
+    </section>
+    <section class="widget wide" id="w-tcph">
+      <div class="widget-grid hdr-grid">
+        <div class="hdr" id="tcp-hdr"></div>
+        <div class="msg-info" id="tcp-info"><p class="hint">Clique em um campo do cabeçalho.</p></div>
+      </div>
+    </section>
+
+    <section class="scrolly" data-viz="tcp">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>Um fluxo de bytes</h3>
+          <p>A aplicação escreve bytes no socket; o TCP os corta em segmentos de até um <strong>MSS</strong> (<em>maximum segment size</em>). O <strong>número de sequência</strong> de um segmento é a posição, no fluxo, do <em>primeiro byte</em> que ele carrega. Os bytes são contados, não os segmentos.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>Números de sequência e ACKs</h3>
+          <p>O <strong>ACK</strong> é o número do <em>próximo byte esperado</em> do outro lado, e é cumulativo. No exemplo do telnet, o usuário digita ‘C’; o servidor confirma e ecoa a letra; o cliente confirma o eco.</p>
+          <p class="ex">Como tratar segmentos fora de ordem? A especificação não diz: fica a cargo de quem implementa.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Retransmissão: ACK perdido</h3>
+          <p>O TCP tem um único temporizador, pensado para o segmento mais antigo não confirmado. Se o ACK se perde, o timeout dispara e o segmento é retransmitido. O destinatário percebe a duplicata e só reenvia o ACK.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Timeout prematuro</h3>
+          <p>Os ACKs estavam só atrasados. O remetente retransmite o segmento 92 à toa, mas, quando os ACKs chegam, o <code>SendBase</code> avança direto para 120. O destinatário responde com um ACK cumulativo.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>O ACK cumulativo salva</h3>
+          <p>O ACK=100 se perdeu, mas o ACK=120 chegou antes do timeout. Como o ACK é cumulativo, ele confirma tudo até o byte 119: nada precisa ser retransmitido.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3>Retransmissão rápida</h3>
+          <p>Quando um segmento se perde, os seguintes chegam e geram <strong>ACKs duplicados</strong> do mesmo byte. Três ACKs duplicados (quatro ACKs iguais) são um forte sinal de perda: o TCP retransmite o segmento faltante <strong>sem esperar o timeout</strong>.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-tcp" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: quanto tempo esperar pelo ACK?</h3>
+      <p>O timeout precisa ser maior que o RTT, mas o RTT varia. Curto demais gera retransmissões desnecessárias; longo demais demora a reagir a perdas. O TCP mede o <code>SampleRTT</code> (ignorando retransmissões) e calcula médias móveis exponenciais:</p>
+      <p class="formula">EstimatedRTT = (1−α)·EstimatedRTT + α·SampleRTT<br />DevRTT = (1−β)·DevRTT + β·|SampleRTT − EstimatedRTT|<br />TimeoutInterval = EstimatedRTT + 4·DevRTT</p>
+    </section>
+    <section class="widget wide" id="w-rtt">
+      <div class="controls">
+        <label>α <output id="rtt-a-o"></output><input type="range" id="rtt-a" min="0.02" max="0.6" step="0.005" value="0.125" /></label>
+        <label>β <output id="rtt-b-o"></output><input type="range" id="rtt-b" min="0.02" max="0.6" step="0.01" value="0.25" /></label>
+        <button class="play ghost" id="rtt-new">Nova série</button>
+      </div>
+      <svg id="rtt-svg" viewBox="0 0 900 330"></svg>
+      <p class="readout center" id="rtt-cap"></p>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: controle de fluxo</h3>
+      <p>E se a rede entregar dados mais rápido do que a aplicação os retira do buffer do socket? O destinatário anuncia o espaço livre no campo <strong>rwnd</strong> (janela de recepção) de cada segmento, e o remetente limita os dados em voo a esse valor. Assim o buffer nunca transborda. É o <strong>destinatário controlando o remetente</strong>.</p>
+    </section>
+    <section class="widget wide" id="w-flow">
+      <div class="controls">
+        <label>Velocidade de leitura da aplicação <output id="fl-app-o"></output><input type="range" id="fl-app" min="0" max="100" step="1" value="35" /></label>
+        <label class="sel"><input type="checkbox" id="fl-on" checked /> controle de fluxo ligado</label>
+        <button class="play ghost" id="fl-reset">Reiniciar</button>
+      </div>
+      <svg id="fl-svg" viewBox="0 0 900 300"></svg>
+      <div class="stats" id="fl-stats"></div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Abertura e encerramento da conexão</h3>
+      <p>Antes de trocar dados, os dois lados concordam em estabelecer a conexão e combinam os parâmetros, como os números de sequência iniciais. Um handshake de <em>duas</em> vias parece suficiente, mas falha numa rede com atrasos variáveis, retransmissões e reordenação. Avance passo a passo em cada cenário.</p>
+    </section>
+    <section class="widget wide" id="w-hs">
+      <div class="controls">
+        <div class="seg" id="hs-sc">
+          <button data-s="3way" class="on">3 vias (TCP)</button>
+          <button data-s="half">2 vias: conexão meio aberta</button>
+          <button data-s="dup">2 vias: dado duplicado</button>
+          <button data-s="fin">encerramento</button>
+        </div>
+        <button class="play ghost" id="hs-prev">◀</button>
+        <button class="play" id="hs-next">Próximo passo ▶</button>
+      </div>
+      <div class="hs-grid">
+        <pre class="code" id="hs-code-c"></pre>
+        <svg id="hs-svg" viewBox="0 0 520 470"></svg>
+        <pre class="code" id="hs-code-s"></pre>
+      </div>
+      <p class="readout center" id="hs-cap"></p>
+    </section>
+
+    <!-- ============ 5. CONGESTIONAMENTO ============ -->
+    <section class="section-title" id="congestionamento">
+      <p class="part">Parte 5</p>
+      <h2>Princípios do controle de congestionamento</h2>
+    </section>
+
+    <section class="scrolly" data-viz="cong">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3>O que é congestionamento</h3>
+          <p>Informalmente: “fontes demais, enviando dados demais, rápido demais para a rede dar conta”. Os sintomas são <strong>atrasos longos</strong> (filas nos buffers dos roteadores) e <strong>perda de pacotes</strong> (buffers transbordando).</p>
+          <p>Não confunda com controle de fluxo: <em>fluxo</em> é um remetente rápido demais para <em>um</em> destinatário; <em>congestionamento</em> é gente demais mandando rápido demais <em>para a rede</em>.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3>Cenário 1: buffers infinitos</h3>
+          <p>Duas conexões dividem um roteador com buffer infinito e enlace de saída de capacidade R. Nada se perde. A vazão de cada uma sobe até <strong>R/2</strong> e para.</p>
+          <p>O preço aparece no atraso: quando a taxa de chegada se aproxima da capacidade, a fila cresce sem limite.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3>Cenário 2: buffers finitos</h3>
+          <p>Agora o buffer enche e descarta pacotes, que precisam ser retransmitidos. A entrada da camada de transporte <code>λ'in</code> passa a incluir retransmissões, e fica maior que <code>λin</code>.</p>
+          <p>Custos: mais trabalho para a mesma vazão útil, e retransmissões <em>desnecessárias</em> (timeouts prematuros) fazem o enlace carregar várias cópias do mesmo pacote.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3>Cenário 3: vários saltos</h3>
+          <p>Quatro remetentes, caminhos de dois saltos. Quando o tráfego vermelho cresce, ele ocupa o buffer do roteador de cima e os pacotes azuis que chegam lá são descartados: a vazão azul cai a <strong>zero</strong>.</p>
+          <p>Outro custo: quando um pacote é descartado, toda a capacidade gasta para levá-lo até ali foi desperdiçada.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3>Duas abordagens</h3>
+          <p><strong>Fim a fim:</strong> a rede não dá nenhum retorno explícito; o congestionamento é inferido pela perda e pelo atraso observados. É a abordagem do TCP.</p>
+          <p><strong>Assistida pela rede:</strong> os roteadores avisam os hosts, indicando o nível de congestionamento ou a taxa a usar. Exemplos: ECN no TCP/IP, ATM, DECbit.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-cong" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: o enlace gargalo</h3>
+      <p>Pacotes chegam a um roteador cujo enlace de saída transmite a taxa R. Aumente a taxa de envio e veja a fila crescer, o atraso subir e, com o buffer cheio, as perdas começarem. A vazão nunca passa de R.</p>
+    </section>
+    <section class="widget wide" id="w-neck">
+      <div class="controls">
+        <label>Taxa de envio <output id="nk-rate-o"></output><input type="range" id="nk-rate" min="0.1" max="1.8" step="0.05" value="0.6" /></label>
+        <label>Tamanho do buffer <output id="nk-buf-o"></output><input type="range" id="nk-buf" min="2" max="24" step="1" value="10" /></label>
+      </div>
+      <svg id="nk-svg" viewBox="0 0 900 300"></svg>
+      <div class="stats" id="nk-stats"></div>
+    </section>
+
+    <!-- ============ 6. CONGESTIONAMENTO NO TCP ============ -->
+    <section class="section-title" id="tcpcc">
+      <p class="part">Parte 6</p>
+      <h2>Controle de congestionamento do TCP</h2>
+    </section>
+    <section class="prose">
+      <p>A ideia do TCP: aumentar a taxa de envio até ocorrer perda (sinal de congestionamento) e então reduzir. Isso é o <strong>AIMD</strong>: <em>aumento aditivo</em> de 1 MSS por RTT e <em>diminuição multiplicativa</em> pela metade a cada perda. O resultado é o famoso “dente de serra”, que vive sondando a banda disponível.</p>
+      <p>O remetente limita os bytes em voo à <strong>janela de congestionamento</strong> <code>cwnd</code>: <code>LastByteSent − LastByteAcked ≤ cwnd</code>. Na prática, manda cwnd bytes, espera um RTT pelos ACKs e manda mais, então a taxa é aproximadamente <code>cwnd / RTT</code>.</p>
+      <ul>
+        <li><strong>Partida lenta:</strong> começa com cwnd = 1 MSS e <em>dobra</em> a cada RTT (soma 1 MSS por ACK), até a primeira perda ou até atingir <code>ssthresh</code>.</li>
+        <li><strong>Prevenção de congestionamento:</strong> acima de ssthresh, cresce 1 MSS por RTT.</li>
+        <li><strong>Perda por 3 ACKs duplicados:</strong> ssthresh = cwnd/2. O <em>Reno</em> continua de ssthresh + 3 (recuperação rápida); o <em>Tahoe</em> volta a 1 MSS.</li>
+        <li><strong>Perda por timeout:</strong> ssthresh = cwnd/2 e cwnd = 1 MSS, nos dois.</li>
+      </ul>
+    </section>
+    <section class="widget wide" id="w-cwnd">
+      <div class="controls">
+        <div class="seg" id="cw-alg"><button data-a="reno" class="on">TCP Reno</button><button data-a="tahoe">TCP Tahoe</button><button data-a="cubic">TCP CUBIC</button></div>
+        <button class="play" id="cw-play">▶ Iniciar</button>
+        <button class="play ghost" id="cw-dup">Perda: 3 ACKs dup</button>
+        <button class="play ghost" id="cw-to">Perda: timeout</button>
+        <button class="play ghost" id="cw-reset">Reiniciar</button>
+      </div>
+      <div class="controls">
+        <label>ssthresh inicial <output id="cw-ss-o"></output><input type="range" id="cw-ss" min="2" max="40" step="1" value="8" /></label>
+        <label>Capacidade do gargalo (perdas automáticas) <output id="cw-cap-o"></output><input type="range" id="cw-cap" min="0" max="60" step="1" value="0" /></label>
+      </div>
+      <div class="cw-states" id="cw-states">
+        <span data-s="ss">partida lenta</span><span data-s="ca">prevenção de congestionamento</span><span data-s="fr">recuperação rápida</span>
+      </div>
+      <svg id="cw-svg" viewBox="0 0 900 360"></svg>
+      <p class="readout center" id="cw-cap"></p>
+    </section>
+
+    <section class="prose">
+      <h3>TCP CUBIC</h3>
+      <p>Existe um jeito melhor que o AIMD de sondar a banda? Seja <code>Wmax</code> a taxa em que a perda aconteceu. O estado do gargalo provavelmente não mudou muito, então, depois de cortar a janela, o CUBIC sobe <strong>rápido</strong> em direção a Wmax e vai <strong>devagar</strong> perto dele. O crescimento é função do <em>cubo</em> da distância entre o tempo atual e K, o instante em que a janela voltaria a Wmax. O CUBIC foi o padrão no Linux e o TCP mais usado pelos servidores web populares (até cerca de 2024). Escolha CUBIC no simulador acima para comparar.</p>
+
+      <h3>O enlace gargalo e o BBR</h3>
+      <p>O TCP clássico e o CUBIC aumentam a taxa até haver perda em algum roteador: o <strong>enlace gargalo</strong>, quase sempre ocupado e com fila quase sempre cheia. Duas observações: aumentar a taxa <em>não aumenta a vazão</em> fim a fim num gargalo que já transmite a R; e aumentar a taxa <em>aumenta o RTT medido</em>, por causa da fila. O objetivo é “manter o cano cheio, mas não mais que cheio”: a quantidade ideal de dados em voo é o <strong>produto banda-atraso</strong> (banda do gargalo × RTT mínimo).</p>
+    </section>
+    <section class="widget wide" id="w-bbr">
+      <div class="controls">
+        <label>Dados em voo <output id="bb-n-o"></output><input type="range" id="bb-n" min="0" max="100" step="0.5" value="30" /></label>
+        <label>Banda do gargalo <output id="bb-r-o"></output><input type="range" id="bb-r" min="5" max="200" step="5" value="50" /></label>
+        <label>RTT mínimo <output id="bb-rtt-o"></output><input type="range" id="bb-rtt" min="5" max="200" step="5" value="40" /></label>
+      </div>
+      <svg id="bb-svg" viewBox="0 0 900 380"></svg>
+      <p class="readout center" id="bb-cap"></p>
+    </section>
+    <section class="prose">
+      <p>O <strong>BBR</strong> (<em>Bottleneck Bandwidth and RTT</em>) regula os dados em voo. Em intervalos curtos, ele <em>acelera</em> até a vazão estabilizar, <em>cruza</em> enviando na taxa em que os ACKs mostram que a rede está entregando e <em>desacelera</em> de propósito para aliviar a fila. Em intervalos mais longos, esvazia o cano para medir um novo RTT mínimo.</p>
+
+      <h3>ECN: notificação explícita de congestionamento</h3>
+      <p>Muitas implantações do TCP usam controle assistido pela rede: dois bits no cabeçalho IP (campo ToS) são marcados pelo roteador congestionado, a indicação é levada até o destino e o destino liga o bit <strong>ECE</strong> no ACK para avisar o remetente. Envolve o IP (marcação ECN) e o TCP (bits C e E).</p>
+    </section>
+    <section class="widget wide" id="w-ecn">
+      <div class="controls"><button class="play" id="ecn-play">▶ Reproduzir</button><span class="readout" id="ecn-cap"></span></div>
+      <svg id="ecn-svg" viewBox="0 0 900 260"></svg>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: o TCP é justo?</h3>
+      <p><strong>Meta de justiça:</strong> se K sessões TCP dividem um gargalo de banda R, cada uma deveria ter taxa média R/K. Com duas conexões, o AIMD faz isso: o aumento aditivo move o ponto a 45°; a perda corta as duas taxas pela metade, aproximando o ponto da reta de divisão igual. Clique no gráfico para escolher o ponto de partida.</p>
+    </section>
+    <section class="widget wide" id="w-fair">
+      <div class="controls">
+        <button class="play" id="fair-play">▶ Reproduzir</button>
+        <label class="sel"><input type="checkbox" id="fair-rtt" /> conexão 2 com o dobro do RTT</label>
+        <button class="play ghost" id="fair-reset">Reiniciar</button>
+      </div>
+      <div class="widget-grid">
+        <svg id="fair-svg" viewBox="0 0 440 440"></svg>
+        <div class="fair-side">
+          <p class="readout" id="fair-cap"></p>
+          <p class="mini-label">conexões paralelas</p>
+          <p class="readout">Um enlace de taxa R já tem 9 conexões. Uma aplicação nova abre <b id="par-k-o">1</b> conexão(ões):</p>
+          <input type="range" id="par-k" min="1" max="20" step="1" value="1" />
+          <div class="par-bar" id="par-bar"></div>
+          <p class="readout" id="par-cap"></p>
+        </div>
+      </div>
+    </section>
+    <section class="prose">
+      <p>A justiça só vale sob hipóteses idealizadas: mesmo RTT, número fixo de sessões, todas em prevenção de congestionamento. Aplicações multimídia costumam usar UDP justamente para não ter a taxa estrangulada, e não existe uma “polícia da Internet” fiscalizando o uso do controle de congestionamento.</p>
+    </section>
+
+    <!-- ============ 7. EVOLUÇÃO ============ -->
+    <section class="section-title" id="evolucao">
+      <p class="part">Parte 7</p>
+      <h2>A evolução do transporte: QUIC</h2>
+    </section>
+    <section class="prose">
+      <p>TCP e UDP são os principais protocolos de transporte há 40 anos. Surgiram “sabores” de TCP para cenários específicos:</p>
+      <table class="tbl">
+        <thead><tr><th>Cenário</th><th>Desafio</th></tr></thead>
+        <tbody>
+          <tr><td>Canos longos e largos (grandes transferências)</td><td>muitos pacotes em voo; uma perda paralisa o pipeline</td></tr>
+          <tr><td>Redes sem fio</td><td>perdas por ruído e mobilidade, que o TCP confunde com congestionamento</td></tr>
+          <tr><td>Enlaces de longo atraso</td><td>RTTs extremamente longos</td></tr>
+          <tr><td>Redes de data center</td><td>sensíveis à latência</td></tr>
+          <tr><td>Fluxos de fundo</td><td>tráfego de baixa prioridade</td></tr>
+        </tbody>
+      </table>
+      <p>A outra tendência é levar funções de transporte para a camada de aplicação, em cima do UDP. O <strong>QUIC</strong> (<em>Quick UDP Internet Connections</em>) é um protocolo de aplicação sobre UDP, criado para acelerar o HTTP e usado em servidores e apps do Google (Chrome, YouTube). Ele adota o que vimos neste capítulo para estabelecer a conexão, controlar erros e controlar congestionamento, e multiplexa vários <strong>fluxos</strong> (<em>streams</em>) numa só conexão, cada um com sua própria entrega confiável. Confiabilidade, congestionamento, autenticação e criptografia ficam prontos em 1 RTT (ou até 0).</p>
+    </section>
+    <section class="widget wide" id="w-quic">
+      <div class="controls">
+        <div class="seg" id="quic-mode"><button data-m="tcp" class="on">HTTP/2 sobre TCP</button><button data-m="quic">HTTP/3 sobre QUIC</button></div>
+        <button class="play" id="quic-play">▶ Reproduzir (com 1 perda)</button>
+      </div>
+      <svg id="quic-svg" viewBox="0 0 900 330"></svg>
+      <p class="readout center" id="quic-cap"></p>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Calculadora: TCP em canos longos e largos</h3>
+      <p>Exemplo do livro: segmentos de 1500 bytes, RTT de 100 ms, meta de 10 Gbps. Isso exige W = 83.333 segmentos em voo. Pela fórmula de Mathis (1997), a vazão em função da taxa de perda L é <code>1,22 · MSS / (RTT · √L)</code>. Para chegar a 10 Gbps, seria preciso L ≈ 2·10⁻¹⁰: uma taxa de perda minúscula.</p>
+    </section>
+    <section class="widget wide" id="w-math">
+      <div class="controls">
+        <label>MSS <output id="m-mss-o"></output><input type="range" id="m-mss" min="500" max="9000" step="100" value="1500" /></label>
+        <label>RTT <output id="m-rtt-o"></output><input type="range" id="m-rtt" min="5" max="400" step="5" value="100" /></label>
+        <label>Vazão desejada <output id="m-t-o"></output><input type="range" id="m-t" min="-1" max="2" step="0.01" value="1" /></label>
+      </div>
+      <div class="stats" id="m-stats"></div>
+    </section>
+
+    <!-- ============ QUIZ ============ -->
+    <section class="section-title" id="quiz">
+      <p class="part">Revisão</p>
+      <h2>Teste seu conhecimento</h2>
+    </section>
+    <section class="prose">
+      <p>Algumas perguntas no estilo de prova. Clique em uma alternativa para ver a explicação.</p>
+      <div id="quiz-box"></div>
+      <p class="score" id="quiz-score"></p>
+    </section>
+
+    <section class="prose recap">
+      <h3>Em resumo</h3>
+      <ul>
+        <li>O transporte oferece comunicação <strong>lógica entre processos</strong> e roda só nos sistemas finais. A rede liga hosts; o transporte liga processos.</li>
+        <li><strong>Demultiplexação:</strong> o UDP usa a porta de destino; o TCP usa a quádrupla (IPs e portas de origem e destino).</li>
+        <li><strong>UDP:</strong> melhor esforço, sem conexão, cabeçalho de 8 bytes, checksum para detectar erros (proteção fraca).</li>
+        <li><strong>Transferência confiável:</strong> checksum, ACKs, números de sequência, temporizadores e retransmissões. Pare e espere desperdiça o enlace; <em>pipelining</em> com Go-Back-N ou Selective Repeat resolve.</li>
+        <li><strong>TCP:</strong> fluxo de bytes, ACK cumulativo, um temporizador, timeout por EWMA, retransmissão rápida, controle de fluxo (rwnd) e handshake de 3 vias.</li>
+        <li><strong>Congestionamento:</strong> AIMD, partida lenta, ssthresh, Reno/Tahoe, CUBIC, BBR, ECN e justiça. A tendência atual é levar funções de transporte para a aplicação com o <strong>QUIC</strong>.</li>
+      </ul>
+      <p>Próximo passo: sair da “borda” da rede (aplicação e transporte) e entrar no <strong>núcleo</strong>, com os dois capítulos da camada de rede, plano de dados e plano de controle.</p>
+      <p><a class="chapter-link" href="https://redes-aplicacao.r0b14.com/">← Capítulo 2: a camada de aplicação</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Feito para estudo da disciplina de Redes de Computadores (CIn/UFPE).</p>
+    <p>Conteúdo baseado nos slides do Cap. 3 de J. F. Kurose e K. W. Ross, <em>Computer Networking: A Top-Down Approach</em>, 9ª ed., Pearson, 2025. Estilo de explicação visual inspirado no projeto MLU-Explain.</p>
+  </footer>
+</body>
+</html>
