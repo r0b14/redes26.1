@@ -4,13 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>A Camada de Aplicação — uma explicação visual</title>
-  <meta name="description" content="Uma introdução visual e interativa à camada de aplicação: HTTP, cookies, cache web, HTTP/2 e HTTP/3, e-mail, DNS, streaming de vídeo, CDNs e sockets." />
+  <meta name="description" content="Uma introdução visual e interativa à camada de aplicação: host, processo, socket, API, domínio, hospedagem, HTTP, cookies, cache web, HTTP/2 e HTTP/3, e-mail, DNS, streaming de vídeo, CDNs e sockets." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" defer></script>
-  <script src="app.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
+  <link rel="stylesheet" href="styles.css?v=3" />
+  <script src="vendor/d3.min.js?v=7.9.0" defer></script>
+  <script src="app.js?v=3" defer></script>
 </head>
 <body>
   <div id="progress"></div>
@@ -31,8 +32,9 @@
     <!-- ============ INTRO ============ -->
     <section class="prose">
       <p class="lead">Toda vez que você abre uma página, manda uma mensagem ou assiste a um vídeo, um conjunto de <strong>protocolos da camada de aplicação</strong> entra em cena. Eles definem <em>quais mensagens</em> são trocadas, <em>em que ordem</em>, <em>com que formato</em> e <em>o que fazer</em> quando cada uma chega.</p>
-      <p>Nesta página vamos montar, peça por peça, a intuição por trás desses protocolos: os <span class="hl-teal">princípios</span> das aplicações de rede, a <span class="hl-coral">Web e o HTTP</span>, o <span class="hl-gold">e-mail</span>, o <span class="hl-violet">DNS</span>, o streaming de vídeo com CDNs e, por fim, como escrever sua própria aplicação com <strong>sockets</strong>.</p>
+      <p>Nesta página vamos montar, peça por peça, a intuição por trás desses protocolos. Começamos pelo básico (<strong>host, processo, porta, socket, API, domínio e hospedagem</strong>) e seguimos para os <span class="hl-teal">princípios</span> das aplicações de rede, a <span class="hl-coral">Web e o HTTP</span>, o <span class="hl-gold">e-mail</span>, o <span class="hl-violet">DNS</span>, o streaming de vídeo com CDNs e, por fim, como escrever sua própria aplicação com <strong>sockets</strong>.</p>
       <nav class="chapters" aria-label="Seções">
+        <a href="#fundamentos"><b>0</b>Fundamentos</a>
         <a href="#principios"><b>1</b>Princípios</a>
         <a href="#web"><b>2</b>Web e HTTP</a>
         <a href="#email"><b>3</b>E-mail</a>
@@ -42,6 +44,100 @@
         <a href="#quiz"><b>?</b>Teste-se</a>
       </nav>
     </section>
+
+    <!-- ============ 0. FUNDAMENTOS ============ -->
+    <section class="section-title" id="fundamentos">
+      <p class="part">Parte 0</p>
+      <h2>Antes de tudo: as peças básicas</h2>
+    </section>
+    <section class="prose">
+      <p>Antes de falar de protocolos, vale combinar o vocabulário. Vamos seguir uma pergunta concreta: <strong>o que acontece quando você digita <code>redes-aplicacao.r0b14.com</code> no navegador?</strong> Esta própria página é o nosso exemplo. Cada peça a seguir aparece nessa viagem.</p>
+    </section>
+
+    <section class="scrolly" data-viz="fundamentos">
+      <div class="scrolly-text">
+        <div class="step" data-step="0">
+          <h3><span class="hl-teal">Host</span>: quem está na ponta</h3>
+          <p>Um <strong>host</strong> (ou <em>sistema final</em>) é qualquer dispositivo conectado à rede que roda aplicações: seu notebook, seu celular, uma smart TV e também o <strong>servidor</strong> que guarda esta página.</p>
+          <p>Cada host tem um <strong>endereço IP</strong>, como <code>189.24.29.107</code>. É o “endereço da rua” para onde os pacotes são entregues.</p>
+          <p class="ex">Servidor não é um tipo especial de máquina: é só um host que fica sempre ligado esperando pedidos.</p>
+        </div>
+        <div class="step" data-step="1">
+          <h3><span class="hl-violet">Processo</span>: um programa em execução</h3>
+          <p>Um <strong>programa</strong> é um arquivo parado no disco. Quando você o abre, o sistema operacional cria um <strong>processo</strong>: o programa rodando, com memória própria e um número de identificação (PID).</p>
+          <p>Um mesmo host roda dezenas de processos ao mesmo tempo. Quem conversa pela rede <em>não é o computador</em>: são <strong>processos em hosts diferentes</strong>.</p>
+        </div>
+        <div class="step" data-step="2">
+          <h3><span class="hl-gold">Porta</span>: qual processo deve receber?</h3>
+          <p>O IP leva o pacote até o host certo. Mas lá dentro há vários processos. Qual deles deve receber? A resposta é o <strong>número de porta</strong>, de 0 a 65535.</p>
+          <p>Pense num prédio: o <strong>IP é o endereço do prédio</strong> e a <strong>porta é o número do apartamento</strong>. Servidores usam portas conhecidas: <code>443</code> para HTTPS, <code>80</code> para HTTP, <code>53</code> para DNS, <code>22</code> para SSH.</p>
+          <p class="ex">O cliente recebe uma porta temporária (efêmera), sorteada pelo sistema, como 52814.</p>
+        </div>
+        <div class="step" data-step="3">
+          <h3><span class="hl-gold">Socket</span>: a porta de saída do processo</h3>
+          <p>Um <strong>socket</strong> é a interface entre o processo e o transporte. O processo empurra a mensagem pelo socket e, daí para baixo, o <strong>sistema operacional</strong> cuida da entrega.</p>
+          <p>Acima do socket, quem manda é o desenvolvedor. Abaixo, o sistema operacional. Uma conexão TCP é identificada por quatro valores: <strong>IP e porta de origem, IP e porta de destino</strong>.</p>
+        </div>
+        <div class="step" data-step="4">
+          <h3><span class="hl-coral">API</span>: o contrato entre dois programas</h3>
+          <p>Uma <strong>API</strong> (<em>Application Programming Interface</em>) é um conjunto de funções e regras que um software oferece para outro usar, sem que um precise saber como o outro funciona por dentro.</p>
+          <p>A <strong>API de sockets</strong> é a que o sistema operacional oferece às aplicações: <code>socket()</code>, <code>connect()</code>, <code>send()</code>, <code>recv()</code>, <code>close()</code>.</p>
+          <p>Já uma <strong>API web</strong> é oferecida por um servidor, pela rede: você manda uma requisição HTTP para uma URL e recebe dados de volta, geralmente em JSON.</p>
+        </div>
+        <div class="step" data-step="5">
+          <h3>A <span class="hl-teal">camada de aplicação</span></h3>
+          <p>A Internet é organizada em <strong>cinco camadas</strong>. Cada uma presta um serviço para a de cima e usa o serviço da de baixo. A <strong>camada de aplicação</strong> é a do topo: é onde vivem o HTTP, o DNS, o SMTP e o protocolo do seu jogo favorito.</p>
+          <p>Ao descer, a mensagem ganha um <strong>cabeçalho</strong> por camada (encapsulamento). No destino, cada camada lê e retira o seu. A camada de aplicação só precisa se preocupar com <em>o que</em> dizer. A entrega fica com as de baixo.</p>
+        </div>
+        <div class="step" data-step="6">
+          <h3><span class="hl-violet">Domínio</span>: um nome fácil de lembrar</h3>
+          <p>Ninguém decora <code>189.24.29.107</code>. Um <strong>nome de domínio</strong> é um apelido legível, organizado em níveis lidos da direita para a esquerda: a raiz, o <strong>TLD</strong> (<code>.com</code>), o <strong>domínio registrado</strong> (<code>r0b14</code>) e os <strong>subdomínios</strong> (<code>redes-aplicacao</code>).</p>
+          <p>O domínio é <em>alugado</em> por ano em um <strong>registrador</strong>. Quem é dono dele cria <strong>registros DNS</strong>, como um registro <code>A</code>, que dizem “este nome aponta para este IP”. O <strong>DNS</strong> é o sistema que faz essa tradução.</p>
+        </div>
+        <div class="step" data-step="7">
+          <h3><span class="hl-coral">Hospedagem</span>: onde o site mora</h3>
+          <p><strong>Hospedar</strong> é manter os arquivos e programas de um site em um host sempre ligado, com IP fixo e boa conexão. Esse host geralmente fica num <em>data center</em>.</p>
+          <p>Esta página mora numa <strong>VPS</strong> (um servidor virtual alugado). Lá dentro, um <strong>proxy reverso</strong> escuta a porta 443, cuida do HTTPS e repassa cada pedido para o processo certo de acordo com o nome pedido. No caso desta página, é um servidor nginx na porta 12360.</p>
+          <p class="ex">Outros tipos: hospedagem compartilhada, nuvem (AWS, GCP, Azure), sites estáticos e <em>serverless</em>.</p>
+        </div>
+        <div class="step" data-step="8">
+          <h3>Juntando tudo</h3>
+          <p>① O navegador pergunta ao <strong>DNS</strong> o IP do domínio. ② Abre uma conexão <strong>TCP</strong> com esse IP na porta 443. ③ Negocia a criptografia com <strong>TLS</strong>. ④ Envia <code>GET /</code> pelo socket. ⑤ Recebe <code>200 OK</code> com o HTML. ⑥ Pede os outros objetos da página (CSS, JS, fontes).</p>
+          <p>Tudo isso leva algumas dezenas de milissegundos. O resto desta página abre cada uma dessas caixas.</p>
+        </div>
+      </div>
+      <figure class="scrolly-fig"><svg id="viz-fundamentos" viewBox="0 0 800 600"></svg></figure>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Experimente: desmonte uma URL</h3>
+      <p>Uma URL junta várias dessas peças numa linha só. Digite uma URL ou escolha um exemplo, depois clique em cada pedaço para ver o que ele significa.</p>
+    </section>
+    <section class="widget wide" id="w-url">
+      <div class="controls">
+        <input type="text" id="url-in" spellcheck="false" autocomplete="off" value="https://redes-aplicacao.r0b14.com/index.html?secao=dns#cache" aria-label="URL" />
+        <div class="seg" id="url-ex">
+          <button data-u="https://redes-aplicacao.r0b14.com/index.html?secao=dns#cache" class="on">esta página</button>
+          <button data-u="http://gaia.cs.umass.edu:80/kurose_ross/interactive/index.php">livro (HTTP)</button>
+          <button data-u="https://api.open-meteo.com/v1/forecast?latitude=-8.05&amp;longitude=-34.9&amp;current=temperature_2m">API web</button>
+          <button data-u="http://localhost:3000/login">localhost</button>
+        </div>
+      </div>
+      <div class="url-bar" id="url-bar"></div>
+      <div class="widget-grid url-grid">
+        <div class="msg-info" id="url-info"><p class="hint">Clique em um pedaço colorido da URL.</p></div>
+        <div>
+          <p class="mini-label">o que o navegador faz com ela</p>
+          <ol class="flow url-flow" id="url-flow"></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="prose">
+      <h3 class="widget-title">Glossário de bolso</h3>
+      <p>Passe o mouse (ou toque) em cada cartão para ver a analogia. Ao longo da página, termos <span class="term" data-g="socket">sublinhados assim</span> mostram a definição quando você para o mouse sobre eles.</p>
+    </section>
+    <section class="gloss-grid" id="gloss"></section>
 
     <!-- ============ 1. PRINCÍPIOS ============ -->
     <section class="section-title" id="principios">
@@ -62,7 +158,7 @@
         </div>
         <div class="step" data-step="2">
           <h3>Paradigma <span class="hl-coral">cliente-servidor</span></h3>
-          <p>O <strong>servidor</strong> é um host sempre ligado, com endereço IP permanente, geralmente em um data center. Os <strong>clientes</strong> se conectam a ele de forma intermitente, podem ter IP dinâmico e <em>não</em> falam diretamente entre si.</p>
+          <p>O <span class="term" data-g="servidor">servidor</span> é um <span class="term" data-g="host">host</span> sempre ligado, com endereço IP permanente, geralmente em um data center. Os <strong>clientes</strong> se conectam a ele de forma intermitente, podem ter IP dinâmico e <em>não</em> falam diretamente entre si.</p>
           <p class="ex">Exemplos: HTTP, IMAP, FTP.</p>
         </div>
         <div class="step" data-step="3">
@@ -73,8 +169,8 @@
         </div>
         <div class="step" data-step="4">
           <h3>Processos e <span class="hl-gold">sockets</span></h3>
-          <p>Quem se comunica são <strong>processos</strong>: programas rodando dentro de um host. O processo que inicia o contato é o <em>cliente</em>; o que espera ser contatado é o <em>servidor</em>.</p>
-          <p>Um processo envia e recebe mensagens por um <strong>socket</strong>, que funciona como uma porta: a mensagem é empurrada para fora e a infraestrutura de transporte do outro lado a entrega no processo certo.</p>
+          <p>Quem se comunica são <span class="term" data-g="processo">processos</span>: programas rodando dentro de um host. O processo que inicia o contato é o <em>cliente</em>; o que espera ser contatado é o <em>servidor</em>.</p>
+          <p>Um processo envia e recebe mensagens por um <span class="term" data-g="socket">socket</span>, que funciona como uma porta: a mensagem é empurrada para fora e a infraestrutura de transporte do outro lado a entrega no processo certo.</p>
           <p>Para identificar o processo destino é preciso <strong>endereço IP + número de porta</strong>. Ex.: servidor HTTP em <code>128.119.245.12:80</code>.</p>
         </div>
         <div class="step" data-step="5">
@@ -273,7 +369,7 @@
     <section class="widget wide" id="w-mail">
       <div class="controls">
         <button class="play" id="mail-play">▶ Enviar e-mail</button>
-        <span class="readout" id="mail-caption">Alice está prestes a escrever para bob@someschool.edu.</span>
+        <span class="readout" id="mail-caption"><!--email_off-->Alice está prestes a escrever para bob@someschool.edu.<!--/email_off--></span>
       </div>
       <svg id="mail-svg" viewBox="0 60 900 220"></svg>
       <pre class="transcript" id="mail-transcript"></pre>
@@ -460,6 +556,7 @@
     <section class="prose recap">
       <h3>Em resumo</h3>
       <ul>
+        <li>Fundamentos: <strong>hosts</strong> têm IP; <strong>processos</strong> são programas em execução; a <strong>porta</strong> escolhe o processo; o <strong>socket</strong> é a interface com o transporte; <strong>APIs</strong> são contratos entre programas; <strong>domínios</strong> são nomes traduzidos pelo DNS; <strong>hospedagem</strong> é o host sempre ligado onde o serviço roda.</li>
         <li>Arquiteturas: <strong>cliente-servidor</strong> e <strong>P2P</strong>. Processos se comunicam por <strong>sockets</strong>, identificados por IP + porta.</li>
         <li>Requisitos de serviço: confiabilidade, vazão, atraso, segurança. <strong>TCP</strong> é confiável e orientado a conexão; <strong>UDP</strong> não é confiável e usa datagramas.</li>
         <li>Protocolos: <strong>HTTP</strong> (persistente, cookies, cache, HTTP/2 e /3), <strong>SMTP/IMAP</strong>, <strong>DNS</strong>, streaming com <strong>DASH</strong> e <strong>CDNs</strong>.</li>

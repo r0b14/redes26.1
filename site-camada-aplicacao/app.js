@@ -14,6 +14,7 @@ const mk = c => `url(#arr-${COLOR_NAME[c] || 'ink'})`;
 const fmt = (x, d = 2) => x.toFixed(d).replace('.', ',');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const end = t => t.end().catch(() => {});
+const RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- marcadores de seta globais ---------- */
 const defs = d3.select('body').append('svg').attr('width', 0).attr('height', 0)
@@ -48,6 +49,16 @@ function icon(g, type, color = C.ink, s = 1) {
   } else if (type === 'router') {
     gg.append('ellipse').attr('rx', 18).attr('ry', 12).attr('fill', color);
     gg.append('path').attr('d', 'M-9 -3 L-3 -3 M3 3 L9 3 M-9 -3 l3 -3 M9 3 l-3 3').attr('stroke', '#fff').attr('stroke-width', 2).attr('fill', 'none');
+  } else if (type === 'tv') {
+    gg.append('rect').attr('x', -24).attr('y', -17).attr('width', 48).attr('height', 30).attr('rx', 3).attr('fill', '#fff').attr('stroke', color).attr('stroke-width', 2.4);
+    gg.append('rect').attr('x', -19).attr('y', -12).attr('width', 38).attr('height', 20).attr('fill', color).attr('opacity', .16);
+    gg.append('path').attr('d', 'M-8 19 H8 M0 13 V19').attr('stroke', color).attr('stroke-width', 2.4);
+  } else if (type === 'cloud') {
+    gg.append('path').attr('d', 'M-20 12 a11 11 0 0 1 1-22 a14 14 0 0 1 26-4 a10 10 0 0 1 14 12 a8 8 0 0 1 -3 14 z')
+      .attr('fill', '#fff').attr('stroke', color).attr('stroke-width', 2.4);
+  } else if (type === 'doc') {
+    gg.append('path').attr('d', 'M-10 -13 h13 l7 7 v19 h-20 z').attr('fill', '#fff').attr('stroke', color).attr('stroke-width', 2);
+    gg.append('path').attr('d', 'M-5 -2 h10 M-5 3 h10 M-5 8 h7').attr('stroke', color).attr('stroke-width', 1.4).attr('opacity', .6);
   } else if (type === 'db') {
     gg.append('path').attr('d', 'M-16 -14 v28 a16 6 0 0 0 32 0 v-28').attr('fill', '#fff').attr('stroke', color).attr('stroke-width', 2.2);
     gg.append('ellipse').attr('cy', -14).attr('rx', 16).attr('ry', 6).attr('fill', '#fff').attr('stroke', color).attr('stroke-width', 2.2);
@@ -117,6 +128,20 @@ function setupScrolly(section, viz) {
     });
   }, { rootMargin: '-48% 0px -48% 0px' });
   steps.forEach(s => io.observe(s));
+  // indicador de passos clicável na figura
+  const fig = section.querySelector('.scrolly-fig');
+  const dots = document.createElement('div'); dots.className = 'fig-dots';
+  steps.forEach((s, k) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', 'Ir para o passo ' + (k + 1) + ': ' + (s.querySelector('h3')?.textContent || ''));
+    b.title = s.querySelector('h3')?.textContent || '';
+    b.addEventListener('click', () => s.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    dots.appendChild(b);
+  });
+  fig.appendChild(dots);
+  const markDots = i => dots.querySelectorAll('button').forEach((b, k) => { b.classList.toggle('on', k === i); b.classList.toggle('past', k < i); });
+  const _step = viz.step;
+  viz.step = i => { markDots(i); fig.classList.remove('swap'); void fig.offsetWidth; fig.classList.add('swap'); _step(i); };
   viz.step(0);
 }
 
@@ -154,8 +179,32 @@ function hero() {
   const packets = g.append('g');
   let visible = true;
   new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(el);
+  // leve paralaxe com o mouse e rajada de pacotes ao clicar
+  const hero = el.parentNode;
+  hero.addEventListener('mousemove', e => {
+    if (RM) return;
+    const r = hero.getBoundingClientRect();
+    const dx = (e.clientX - r.left) / r.width - .5, dy = (e.clientY - r.top) / r.height - .5;
+    g.attr('transform', `translate(${-dx * 24},${-dy * 18})`);
+  });
+  hero.addEventListener('click', e => {
+    if (e.target.closest('a,button')) return;
+    const r = el.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const near = pts.map((q, j) => ({ j, d: Math.hypot(q.x - mx, q.y - my) })).sort((a, b) => a.d - b.d)[0];
+    const src = pts[near.j];
+    links.filter(l => l.a === near.j || l.b === near.j).forEach((l, k) => {
+      const dst = pts[l.a === near.j ? l.b : l.a];
+      const col = colors[k % 4];
+      packets.append('circle').attr('r', 6).attr('fill', col).attr('cx', src.x).attr('cy', src.y)
+        .transition().duration(700).ease(d3.easeCubicOut).attr('cx', dst.x).attr('cy', dst.y)
+        .transition().duration(300).attr('r', 14).attr('opacity', 0).remove();
+    });
+    packets.append('circle').attr('cx', src.x).attr('cy', src.y).attr('r', 6).attr('fill', 'none').attr('stroke', C.teal).attr('stroke-width', 2)
+      .transition().duration(700).attr('r', 60).attr('opacity', 0).remove();
+  });
   d3.interval(() => {
-    if (!visible || document.hidden) return;
+    if (!visible || document.hidden || RM) return;
     const l = links[Math.floor(Math.random() * links.length)];
     const [a, b] = Math.random() < .5 ? [pts[l.a], pts[l.b]] : [pts[l.b], pts[l.a]];
     const col = colors[Math.floor(Math.random() * 4)];
@@ -166,6 +215,634 @@ function hero() {
       .transition().duration(Math.hypot(b.x - a.x, b.y - a.y) * 9).ease(d3.easeLinear).attr('transform', `translate(${b.x},${b.y})`)
       .transition().duration(300).attr('opacity', 0).remove();
   }, 260);
+}
+
+/* =====================================================================
+ * 0. FUNDAMENTOS
+ * ===================================================================== */
+function typeText(sel, str, dur = 600, delay = 0) {
+  sel.text('');
+  return sel.transition().delay(delay).duration(dur).ease(d3.easeLinear)
+    .tween('text', function () { return t => { this.textContent = str.slice(0, Math.round(t * str.length)); }; });
+}
+function pill(g, x, y, w, label, color, { h = 34, sub = null, fill = null, txt = '#fff' } = {}) {
+  const p = g.append('g').attr('transform', `translate(${x},${y})`);
+  p.append('rect').attr('x', -w / 2).attr('y', -h / 2).attr('width', w).attr('height', h).attr('rx', h / 2)
+    .attr('fill', fill || color).attr('stroke', fill ? color : 'none').attr('stroke-width', 2);
+  p.append('text').attr('y', sub ? -1 : 5).attr('text-anchor', 'middle').style('font-weight', 600).style('font-size', '13px').style('fill', txt).text(label);
+  if (sub) p.append('text').attr('y', 12).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '10px').style('fill', txt).style('opacity', .85).text(sub);
+  return p;
+}
+function box(g, x, y, w, h, title, sub, { stroke = C.line, fill = '#fff' } = {}) {
+  g.append('rect').attr('x', x).attr('y', y).attr('width', w).attr('height', h).attr('rx', 14).attr('fill', fill).attr('stroke', stroke).attr('stroke-width', 2);
+  if (title) g.append('text').attr('x', x + w / 2).attr('y', y + 28).attr('text-anchor', 'middle').attr('class', 'ttl').style('font-size', '17px').text(title);
+  if (sub) g.append('text').attr('x', x + w / 2).attr('y', y + 47).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '11.5px').style('fill', C.coral).text(sub);
+}
+
+function vizFundamentos() {
+  const svg = d3.select('#viz-fundamentos');
+  const run = runner();
+  const L = {};
+  ['hosts', 'proc', 'sock', 'api', 'enc', 'dom', 'hosp', 'seq'].forEach(k => { L[k] = svg.append('g').attr('opacity', 0); });
+  const ME = '177.37.120.8', VPS = '189.24.29.107';
+
+  /* ---- 0. hosts ---- */
+  const gH = L.hosts;
+  gH.append('ellipse').attr('cx', 400).attr('cy', 300).attr('rx', 150).attr('ry', 95).attr('fill', '#efeae0');
+  gH.append('text').attr('x', 400).attr('y', 296).attr('text-anchor', 'middle').attr('class', 'ttl').style('fill', C.muted).text('Internet');
+  gH.append('text').attr('x', 400).attr('y', 318).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('roteadores, enlaces, provedores');
+  const HS = [
+    { x: 130, y: 130, t: 'laptop', n: 'seu notebook', ip: ME },
+    { x: 115, y: 470, t: 'phone', n: 'seu celular', ip: '177.37.120.9' },
+    { x: 400, y: 520, t: 'tv', n: 'smart TV', ip: '200.17.9.44' },
+    { x: 680, y: 300, t: 'server', n: 'servidor (VPS)', ip: VPS, srv: true }
+  ];
+  const hostIp = [], hostRing = [];
+  HS.forEach(h => {
+    const [a] = shrink(h, { x: 400, y: 300 }, 42);
+    const edge = { x: 400 + (h.x - 400) * .55, y: 300 + (h.y - 300) * .55 };
+    gH.append('line').attr('x1', a.x).attr('y1', a.y).attr('x2', edge.x).attr('y2', edge.y).attr('stroke', h.srv ? C.coral : C.teal).attr('stroke-width', 2.4).attr('class', 'flow');
+    const g = gH.append('g').attr('transform', `translate(${h.x},${h.y})`);
+    hostRing.push(g.append('circle').attr('r', 40).attr('fill', 'none').attr('stroke', h.srv ? C.coral : C.teal).attr('stroke-width', 2).attr('opacity', 0));
+    g.append('circle').attr('r', 36).attr('fill', '#fff');
+    icon(g, h.t, h.srv ? C.coral : C.ink);
+    g.append('text').attr('y', 52).attr('text-anchor', 'middle').attr('class', 'lbl').style('font-weight', 600).text(h.n);
+    hostIp.push(g.append('text').attr('y', 68).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '12px').style('fill', h.srv ? C.coral : C.teal));
+  });
+  const hNote = mtext(gH, 680, 400, ['sempre ligado,', 'esperando pedidos'], 'lbl-sm');
+  gH.append('text').attr('x', 30).attr('y', 40).attr('class', 'lbl-sm').style('letter-spacing', '.1em').text('TODO HOST TEM UM ENDEREÇO IP');
+
+  /* ---- 1 e 2. processos e portas ---- */
+  const gP = L.proc;
+  box(gP, 30, 60, 340, 400, 'seu notebook', 'IP ' + ME);
+  box(gP, 430, 60, 340, 400, 'servidor (VPS)', 'IP ' + VPS, { stroke: '#f6c6c0' });
+  const cliP = [
+    { n: 'navegador', pid: 4120, port: 52814, c: C.teal },
+    { n: 'Spotify', pid: 2231, port: 50110, c: C.violet },
+    { n: 'WhatsApp', pid: 3307, port: 49733, c: C.gold },
+    { n: 'editor de texto', pid: 5012, port: null, c: C.grey }
+  ];
+  const srvP = [
+    { n: 'proxy reverso (Caddy)', pid: 812, port: 443, c: C.coral },
+    { n: 'SSH', pid: 640, port: 22, c: C.violet },
+    { n: 'nginx (esta página)', pid: 1530, port: 12360, c: C.teal },
+    { n: 'banco de dados', pid: 977, port: 5432, c: C.gold }
+  ];
+  const gPorts = gP.append('g').attr('opacity', 0);
+  const procNodes = {};
+  function procCol(list, x0, side) {
+    list.forEach((p, i) => {
+      const y = 115 + i * 78;
+      const g = gP.append('g').attr('transform', `translate(${x0},${y})`);
+      g.append('rect').attr('width', 220).attr('height', 54).attr('rx', 12).attr('fill', '#fff').attr('stroke', p.c).attr('stroke-width', 2);
+      g.append('text').attr('x', 14).attr('y', 23).style('font-weight', 600).style('font-size', '13.5px').text(p.n);
+      g.append('text').attr('x', 14).attr('y', 41).attr('class', 'mono').style('font-size', '11px').style('fill', C.muted).text('PID ' + p.pid);
+      // barra de CPU
+      const bars = g.append('g').attr('transform', 'translate(150,40)');
+      d3.range(6).forEach(k => bars.append('rect').attr('class', 'cpu').attr('x', k * 9).attr('y', -14).attr('width', 6).attr('height', 14).attr('rx', 1.5).attr('fill', p.c).attr('opacity', .7));
+      procNodes[p.n] = { g, x: x0, y, p };
+      // porta
+      const px = side === 'L' ? x0 + 228 : x0 - 8;
+      const t = gPorts.append('g').attr('transform', `translate(${px},${y + 27})`);
+      if (p.port) {
+        const w = 62;
+        t.append('rect').attr('x', side === 'L' ? 0 : -w).attr('y', -12).attr('width', w).attr('height', 24).attr('rx', 5).attr('fill', C.gold);
+        t.append('text').attr('x', side === 'L' ? w / 2 : -w / 2).attr('y', 4).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '12px').style('font-weight', 600).style('fill', '#fff').text(':' + p.port);
+      } else {
+        t.append('text').attr('x', side === 'L' ? 4 : -4).attr('y', 4).attr('text-anchor', side === 'L' ? 'start' : 'end').attr('class', 'lbl-sm').text('sem rede');
+      }
+    });
+  }
+  procCol(cliP, 50, 'L');
+  procCol(srvP, 530, 'R');
+  const progLine = gP.append('g');
+  const disk = progLine.append('g').attr('transform', 'translate(110,520)');
+  disk.append('path').attr('d', 'M-14 -18 h20 l8 8 v28 h-28 z').attr('fill', '#fff').attr('stroke', C.ink2).attr('stroke-width', 2);
+  disk.append('text').attr('x', 22).attr('y', -2).style('font-size', '13px').style('font-weight', 600).text('programa');
+  disk.append('text').attr('x', 22).attr('y', 14).attr('class', 'lbl-sm').text('arquivo parado no disco');
+  progLine.append('path').attr('d', 'M300,520 H420').attr('stroke', C.ink2).attr('stroke-width', 2).attr('marker-end', mk(C.ink)).attr('class', 'flow');
+  progLine.append('text').attr('x', 360).attr('y', 510).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('abrir');
+  pill(progLine, 540, 520, 200, 'processo · PID 4120', C.violet, { sub: 'rodando na memória' });
+  const portNote = gP.append('g').attr('opacity', 0);
+  mtext(portNote, 400, 506, ['IP = endereço do prédio  ·  porta = número do apartamento'], 'lbl').style('font-weight', 600).style('fill', C.ink);
+  const portDest = mtext(portNote, 400, 532, [''], 'mono').style('font-size', '12.5px').style('fill', C.coral);
+  const gPk = gP.append('g');
+
+  async function cpuLoop(tk) {
+    while (run.alive(tk)) {
+      gP.selectAll('.cpu').each(function () {
+        const h = 3 + Math.random() * 11;
+        d3.select(this).transition().duration(500).attr('height', h).attr('y', -h);
+      });
+      await sleep(550);
+    }
+  }
+  async function portLoop(tk) {
+    const targets = [{ port: 443, n: 'proxy reverso (Caddy)' }, { port: 22, n: 'SSH' }];
+    let k = 0;
+    while (run.alive(tk)) {
+      const tg = targets[k++ % targets.length], dst = procNodes[tg.n];
+      portDest.text(`destino do pacote: ${VPS} : ${tg.port}`);
+      const src = procNodes.navegador;
+      const pk = envelope(gPk, C.coral).attr('transform', `translate(${src.x + 304},${src.y + 27})`);
+      const path = gPk.append('path').attr('d', `M${src.x + 304},${src.y + 27} C 410,${src.y - 30} 390,${dst.y + 80} ${dst.x - 74},${dst.y + 27}`).attr('fill', 'none').attr('stroke', C.coral).attr('stroke-width', 1.6).attr('stroke-dasharray', '3 5').attr('opacity', .6);
+      await moveAlong(pk, path.node(), 1600);
+      if (!run.alive(tk)) return;
+      dst.g.select('rect').transition().duration(200).attr('fill', '#fde6e3').transition().delay(700).duration(400).attr('fill', '#fff');
+      pk.raise().transition().duration(400).attr('transform', `translate(${dst.x + 20},${dst.y + 27}) scale(.4)`).attr('opacity', 0).remove();
+      path.transition().delay(300).duration(400).attr('opacity', 0).remove();
+      await sleep(1300);
+    }
+  }
+
+  /* ---- 3. socket ---- */
+  const gS = L.sock;
+  function sockHost(x, title, ip, proc, port) {
+    box(gS, x, 70, 290, 400, title, ip);
+    pill(gS, x + 145, 150, 200, proc, C.teal, { h: 44 });
+    const door = gS.append('g').attr('transform', `translate(${x + 145},205)`);
+    door.append('rect').attr('x', -34).attr('y', -16).attr('width', 68).attr('height', 32).attr('rx', 5).attr('fill', C.gold);
+    door.append('text').attr('y', -1).attr('text-anchor', 'middle').style('font-size', '11px').style('font-weight', 700).style('fill', '#fff').text('socket');
+    door.append('text').attr('y', 11).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '10px').style('fill', '#fff').text(':' + port);
+    gS.append('rect').attr('x', x + 25).attr('y', 245).attr('width', 240).attr('height', 200).attr('rx', 10).attr('fill', '#f3f0fb');
+    gS.append('text').attr('x', x + 145).attr('y', 268).attr('text-anchor', 'middle').style('font-size', '12px').style('font-weight', 700).style('fill', C.violet).style('letter-spacing', '.08em').text('SISTEMA OPERACIONAL');
+    ['transporte (TCP/UDP)', 'rede (IP)', 'enlace + física'].forEach((l, i) => {
+      gS.append('rect').attr('x', x + 45).attr('y', 282 + i * 52).attr('width', 200).attr('height', 40).attr('rx', 7).attr('fill', i === 0 ? '#d9d4f7' : '#ebe6db');
+      gS.append('text').attr('x', x + 145).attr('y', 307 + i * 52).attr('text-anchor', 'middle').attr('class', 'lbl').text(l);
+    });
+  }
+  sockHost(40, 'seu notebook', ME, 'navegador', 52814);
+  sockHost(470, 'servidor', VPS, 'proxy reverso', 443);
+  gS.append('line').attr('x1', 20).attr('x2', 780).attr('y1', 228).attr('y2', 228).attr('stroke', C.gold).attr('stroke-dasharray', '3 5');
+  gS.append('text').attr('x', 400).attr('y', 216).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('↑ desenvolvedor da aplicação');
+  gS.append('text').attr('x', 400).attr('y', 246).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('↓ sistema operacional');
+  gS.append('ellipse').attr('cx', 400).attr('cy', 525).attr('rx', 120).attr('ry', 32).attr('fill', '#efeae0');
+  gS.append('text').attr('x', 400).attr('y', 530).attr('text-anchor', 'middle').attr('class', 'lbl').text('Internet');
+  const tuple = gS.append('g').attr('transform', 'translate(400,30)');
+  const tt = tuple.append('text').attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '13.5px');
+  [['conexão TCP = (', C.ink2], [ME, C.teal], [', ', C.ink2], ['52814', C.gold], ['  →  ', C.ink2], [VPS, C.coral], [', ', C.ink2], ['443', C.gold], [')', C.ink2]]
+    .forEach(([s, c]) => tt.append('tspan').style('fill', c).style('font-weight', c === C.ink2 ? 400 : 600).text(s));
+  const sockPath = gS.append('path').attr('d', 'M185,150 V490 Q185,525 220,525 H580 Q615,525 615,490 V150').attr('fill', 'none').attr('stroke', C.coral).attr('stroke-width', 2).attr('stroke-dasharray', '2 6').attr('opacity', .55);
+  async function sockLoop(tk) {
+    while (run.alive(tk)) {
+      const pk = envelope(gS, C.coral).attr('transform', 'translate(185,150)');
+      pk.append('text').attr('x', 18).attr('y', 4).attr('class', 'mono').style('font-size', '10px').style('fill', C.coral).text('GET /');
+      await moveAlong(pk, sockPath.node(), 3400);
+      pk.remove();
+      if (!run.alive(tk)) return;
+      await sleep(400);
+    }
+  }
+
+  /* ---- 4. API ---- */
+  const gA = L.api;
+  gA.append('text').attr('x', 30).attr('y', 38).attr('class', 'lbl-sm').style('letter-spacing', '.1em').style('font-weight', 700).text('API DE SOCKETS · dentro do seu computador');
+  gA.append('rect').attr('x', 30).attr('y', 52).attr('width', 380).attr('height', 220).attr('rx', 10).attr('fill', C.ink);
+  const calls = [
+    ['s = socket(AF_INET, SOCK_STREAM)', 'socket nº 3'],
+    [`s.connect(("${VPS}", 443))`, 'conectado'],
+    ['s.send(b"GET / HTTP/1.1 ...")', '18 bytes enviados'],
+    ['resp = s.recv(4096)', 'b"HTTP/1.1 200 OK..."'],
+    ['s.close()', 'conexão encerrada']
+  ];
+  const codeLn = calls.map((c, i) => {
+    const g = gA.append('g').attr('transform', `translate(30,${78 + i * 40})`);
+    const bg = g.append('rect').attr('x', 6).attr('y', -16).attr('width', 368).attr('height', 26).attr('rx', 4).attr('fill', C.teal).attr('opacity', 0);
+    g.append('text').attr('x', 16).attr('class', 'mono').style('font-size', '12px').style('fill', '#e9e6f3').text(c[0]);
+    return bg;
+  });
+  gA.append('rect').attr('x', 560).attr('y', 52).attr('width', 210).attr('height', 220).attr('rx', 10).attr('fill', '#f3f0fb').attr('stroke', C.violet).attr('stroke-width', 2);
+  mtext(gA, 665, 150, ['sistema', 'operacional'], 'ttl').style('font-size', '18px').style('fill', C.violet);
+  gA.append('text').attr('x', 665, 0).attr('y', 205).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('implementa TCP/IP');
+  const apiCall = gA.append('g'), apiRet = gA.append('g');
+  gA.append('line').attr('x1', 20).attr('x2', 780).attr('y1', 300).attr('y2', 300).attr('stroke', C.line).attr('stroke-width', 2);
+  gA.append('text').attr('x', 30).attr('y', 336).attr('class', 'lbl-sm').style('letter-spacing', '.1em').style('font-weight', 700).text('API WEB · pela rede, usando HTTP');
+  const app = gA.append('g').attr('transform', 'translate(95,450)'); icon(app, 'phone', C.ink, 1.3);
+  app.append('text').attr('y', 46).attr('text-anchor', 'middle').attr('class', 'lbl').style('font-weight', 600).text('app do clima');
+  const api = gA.append('g').attr('transform', 'translate(705,450)'); icon(api, 'server', C.coral, 1.3);
+  api.append('text').attr('y', 50).attr('text-anchor', 'middle').attr('class', 'lbl').style('font-weight', 600).text('servidor da API');
+  const webReq = gA.append('g'), webRes = gA.append('g');
+  async function apiLoop(tk) {
+    while (run.alive(tk)) {
+      for (let i = 0; i < calls.length && run.alive(tk); i++) {
+        codeLn.forEach((b, k) => b.transition().duration(200).attr('opacity', k === i ? .45 : 0));
+        apiCall.selectAll('*').remove(); apiRet.selectAll('*').remove();
+        const y = 78 + i * 40 - 4;
+        drawArrow(apiCall, `M420,${y} H550`, C.teal, { dur: 350 });
+        await sleep(450); if (!run.alive(tk)) return;
+        drawArrow(apiRet, `M550,${y + 14} H420`, C.violet, { dur: 350, label: calls[i][1], lx: 485, ly: y + 34, cls: 'lbl-sm' });
+        await sleep(1100);
+      }
+      await sleep(600);
+    }
+  }
+  async function webLoop(tk) {
+    await sleep(900);
+    while (run.alive(tk)) {
+      webReq.selectAll('*').remove(); webRes.selectAll('*').remove();
+      drawArrow(webReq, 'M150,420 Q400,380 645,420', C.teal, { dur: 700 });
+      mtext(webReq, 400, 382, ['GET /v1/forecast?cidade=recife'], 'mono').style('font-size', '12px').style('fill', C.teal);
+      await sleep(900); if (!run.alive(tk)) return;
+      drawArrow(webRes, 'M645,480 Q400,520 150,480', C.coral, { dur: 700 });
+      const card = webRes.append('g').attr('transform', 'translate(290,520)').attr('opacity', 0);
+      card.append('rect').attr('width', 220).attr('height', 54).attr('rx', 8).attr('fill', C.ink);
+      mtext(card, 12, 22, ['200 OK  Content-Type: json', '{ "temperatura": 29.4 }'], 'mono', 'start').style('font-size', '11.5px').selectAll('tspan').style('fill', (d, k) => k ? '#ffcf70' : '#7fe0d6');
+      card.transition().delay(500).duration(400).attr('opacity', 1);
+      await sleep(3600);
+      if (!run.alive(tk)) return;
+      webReq.selectAll('*').transition().duration(300).attr('opacity', 0);
+      webRes.selectAll('*').transition().duration(300).attr('opacity', 0);
+      await sleep(700);
+    }
+  }
+
+  /* ---- 5. camadas / encapsulamento ---- */
+  const gE = L.enc;
+  const layersE = [
+    { n: 'aplicação', u: 'mensagem', h: null, c: C.teal },
+    { n: 'transporte', u: 'segmento', h: 'TCP', c: C.violet },
+    { n: 'rede', u: 'datagrama', h: 'IP', c: C.gold },
+    { n: 'enlace', u: 'quadro', h: 'Eth', c: C.coral },
+    { n: 'física', u: 'bits', h: null, c: C.grey }
+  ];
+  const LY = i => 110 + i * 82;
+  [[40, 'remetente'], [600, 'destinatário']].forEach(([x, t]) => {
+    gE.append('text').attr('x', x + 80).attr('y', 82).attr('text-anchor', 'middle').attr('class', 'ttl').style('font-size', '17px').text(t);
+    layersE.forEach((l, i) => {
+      gE.append('rect').attr('x', x).attr('y', LY(i)).attr('width', 160).attr('height', 62).attr('rx', 9)
+        .attr('fill', i === 0 ? C.teal : '#ebe6db').attr('stroke', i === 0 ? 'none' : 'none');
+      gE.append('text').attr('x', x + 80).attr('y', LY(i) + 30).attr('text-anchor', 'middle').style('font-weight', 600).style('fill', i === 0 ? '#fff' : C.ink).text(l.n);
+      gE.append('text').attr('x', x + 80).attr('y', LY(i) + 48).attr('text-anchor', 'middle').attr('class', 'lbl-sm').style('fill', i === 0 ? '#e7fbf8' : C.muted).text(l.u);
+    });
+  });
+  gE.append('rect').attr('x', 34).attr('y', LY(0) - 6).attr('width', 172).attr('height', 74).attr('rx', 12).attr('fill', 'none').attr('stroke', C.teal).attr('stroke-width', 2.5).attr('class', 'pulse');
+  gE.append('text').attr('x', 400).attr('y', 40).attr('text-anchor', 'middle').attr('class', 'lbl').text('HTTP · DNS · SMTP · IMAP · QUIC · DASH ...');
+  gE.append('path').attr('d', 'M270,46 Q200,60 200,96').attr('fill', 'none').attr('stroke', C.teal).attr('stroke-width', 1.5).attr('marker-end', mk(C.teal));
+  const encDir = gE.append('text').attr('x', 400).attr('y', 86).attr('text-anchor', 'middle').attr('class', 'lbl-sm').style('font-weight', 600);
+  const gPkt = gE.append('g');
+  const gBits = gE.append('g');
+  function packet(depth, side) {
+    gPkt.selectAll('*').remove();
+    const parts = [];
+    for (let i = depth; i >= 1; i--) if (layersE[i].h) parts.push(layersE[i]);
+    parts.push({ h: 'GET /', c: C.teal, data: true });
+    const ws = parts.map(p => p.data ? 64 : 42), W = d3.sum(ws);
+    let x = side === 'L' ? 220 : 580 - W;
+    const g = gPkt.append('g').attr('transform', `translate(0,${LY(Math.min(depth, 3)) + 31})`);
+    parts.forEach((p, k) => {
+      g.append('rect').attr('x', x).attr('y', -15).attr('width', ws[k] - 2).attr('height', 30).attr('rx', 4).attr('fill', p.c);
+      g.append('text').attr('x', x + (ws[k] - 2) / 2).attr('y', 5).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '11.5px').style('font-weight', 600).style('fill', '#fff').text(p.h);
+      x += ws[k];
+    });
+    g.attr('opacity', 0).transition().duration(250).attr('opacity', 1);
+    return g;
+  }
+  async function encLoop(tk) {
+    while (run.alive(tk)) {
+      encDir.text('↓ cada camada acrescenta o seu cabeçalho (encapsula)').style('fill', C.ink2);
+      for (let d = 0; d <= 3 && run.alive(tk); d++) { packet(d, 'L'); await sleep(900); }
+      if (!run.alive(tk)) return;
+      gPkt.selectAll('*').remove();
+      encDir.text('bits atravessam o meio físico');
+      for (let b = 0; b < 14 && run.alive(tk); b++) {
+        gBits.append('text').attr('x', 215).attr('y', LY(4) + 36).attr('class', 'mono').style('font-size', '14px').style('fill', C.ink2).text(Math.random() < .5 ? '0' : '1')
+          .transition().duration(1100).ease(d3.easeLinear).attr('x', 585).remove();
+        await sleep(80);
+      }
+      await sleep(1100); if (!run.alive(tk)) return;
+      encDir.text('↑ cada camada lê e retira o seu cabeçalho (desencapsula)');
+      for (let d = 3; d >= 0 && run.alive(tk); d--) { packet(d, 'R'); await sleep(900); }
+      await sleep(900);
+      gPkt.selectAll('*').remove();
+    }
+  }
+
+  /* ---- 6. domínio ---- */
+  const gD = L.dom;
+  const dparts = [
+    { s: 'redes-aplicacao', c: C.violet, l: 'subdomínio' },
+    { s: '.', c: C.muted },
+    { s: 'r0b14', c: C.coral, l: 'domínio registrado' },
+    { s: '.', c: C.muted },
+    { s: 'com', c: C.teal, l: 'TLD' },
+    { s: '.', c: C.gold, l: 'raiz' }
+  ];
+  const dText = gD.append('text').attr('x', 400).attr('y', 92).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '32px').style('font-weight', 600);
+  dparts.forEach(p => { p.ts = dText.append('tspan').style('fill', p.c).text(p.s); });
+  const dLabels = gD.append('g');
+  gD.append('path').attr('d', 'M640,130 H180').attr('stroke', C.muted).attr('stroke-width', 1.5).attr('marker-end', mk(C.muted)).attr('stroke-dasharray', '4 4');
+  gD.append('text').attr('x', 410).attr('y', 150).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('lê-se da direita para a esquerda: do geral para o específico');
+  // árvore
+  const T = { x: 400, y: 200 };
+  const tlds = [{ n: 'com', x: 230 }, { n: 'org', x: 400 }, { n: 'br', x: 570 }];
+  const doms = [{ n: 'r0b14', x: 150, p: 0, hl: true }, { n: 'google', x: 300, p: 0 }, { n: 'wikipedia', x: 400, p: 1 }, { n: 'ufpe', x: 520, p: 2, pre: 'edu.' }, { n: 'gov', x: 640, p: 2 }];
+  const subs = [{ n: 'redes-aplicacao', x: 90, hl: true }, { n: 'www', x: 210 }];
+  const gTree = gD.append('g');
+  function tnode(x, y, label, color, hl) {
+    const g = gTree.append('g').attr('class', 'tn').attr('transform', `translate(${x},${y})`);
+    const w = Math.max(44, label.length * 8.4 + 22);
+    g.append('rect').attr('x', -w / 2).attr('y', -15).attr('width', w).attr('height', 30).attr('rx', 15).attr('fill', hl ? color : '#fff').attr('stroke', color).attr('stroke-width', 2);
+    g.append('text').attr('y', 5).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '12.5px').style('font-weight', 600).style('fill', hl ? '#fff' : color).text(label);
+  }
+  const edge = (a, b, hl) => gTree.append('line').attr('x1', a.x).attr('y1', a.y + 15).attr('x2', b.x).attr('y2', b.y - 15).attr('stroke', hl ? C.coral : '#d8d2c6').attr('stroke-width', hl ? 2.6 : 1.6);
+  tlds.forEach((t, i) => edge(T, { x: t.x, y: 270 }, i === 0));
+  doms.forEach(d => edge({ x: tlds[d.p].x, y: 270 }, { x: d.x, y: 340 }, d.hl));
+  subs.forEach(s => edge({ x: 150, y: 340 }, { x: s.x, y: 410 }, s.hl));
+  tnode(T.x, T.y, '. (raiz)', C.gold, false);
+  tlds.forEach((t, i) => tnode(t.x, 270, t.n, C.teal, i === 0));
+  doms.forEach(d => tnode(d.x, 340, (d.pre || '') + d.n, C.coral, d.hl));
+  subs.forEach(s => tnode(s.x, 410, s.n, C.violet, s.hl));
+  // registro DNS
+  const rec = gD.append('g').attr('transform', 'translate(240,470)');
+  rec.append('rect').attr('width', 530).attr('height', 96).attr('rx', 10).attr('fill', C.ink);
+  rec.append('text').attr('x', 16).attr('y', 24).attr('class', 'mono').style('font-size', '11px').style('fill', '#8a86a6').text('; registro criado pelo dono do domínio no DNS');
+  const recT = rec.append('text').attr('x', 16).attr('y', 52).attr('class', 'mono').style('font-size', '13.5px');
+  [['redes-aplicacao.r0b14.com.', '#c7bfff'], ['  A  ', '#ffcf70'], [VPS, '#ff8d80'], ['  TTL 300', '#8a86a6']].forEach(([s, c]) => recT.append('tspan').style('fill', c).text(s));
+  const recAns = rec.append('text').attr('x', 16).attr('y', 80).attr('class', 'mono').style('font-size', '12px').style('fill', '#7fe0d6');
+  const regi = gD.append('g').attr('transform', 'translate(110,518)');
+  icon(regi, 'doc', C.coral, 1);
+  mtext(regi, 0, 34, ['registrador:', 'aluga o nome'], 'lbl-sm');
+  function domAnim(tk) {
+    dLabels.selectAll('*').remove();
+    // mede cada pedaço do texto para posicionar as legendas
+    const box0 = dText.node().getBBox();
+    let x = box0.x;
+    dparts.forEach((p, k) => {
+      const w = p.ts.node().getComputedTextLength();
+      if (p.l) {
+        const cx = x + w / 2;
+        const g = dLabels.append('g').attr('opacity', 0);
+        g.append('line').attr('x1', x + 2).attr('x2', x + w - 2).attr('y1', 104).attr('y2', 104).attr('stroke', p.c).attr('stroke-width', 3);
+        g.append('text').attr('x', cx + (p.s === '.' ? 14 : 0)).attr('y', p.s === '.' ? 52 : 52).attr('text-anchor', 'middle').attr('class', 'lbl-sm').style('fill', p.c).style('font-weight', 700).text(p.l);
+        g.transition().delay((5 - k) * 260 + 200).duration(400).attr('opacity', 1);
+      }
+      x += w;
+    });
+    gTree.selectAll('.tn').attr('opacity', 0).transition().delay((d, k) => 1400 + k * 70).duration(300).attr('opacity', 1);
+    typeText(recAns, `→ o navegador recebe o IP ${VPS} e conecta nele`, 1100, 2600);
+  }
+
+  /* ---- 7. hospedagem ---- */
+  const gO = L.hosp;
+  const br = gO.append('g').attr('transform', 'translate(70,300)'); icon(br, 'laptop', C.ink, 1.3);
+  br.append('text').attr('y', 46).attr('text-anchor', 'middle').attr('class', 'lbl').style('font-weight', 600).text('navegador');
+  const cf = gO.append('g').attr('transform', 'translate(215,300)'); icon(cf, 'cloud', C.gold, 1.2);
+  mtext(cf, 0, 46, ['CDN / proxy', '(Cloudflare)'], 'lbl-sm');
+  gO.append('rect').attr('x', 300).attr('y', 70).attr('width', 480).attr('height', 470).attr('rx', 16).attr('fill', '#f6f3ec').attr('stroke', C.line).attr('stroke-dasharray', '6 5').attr('stroke-width', 2);
+  gO.append('text').attr('x', 318).attr('y', 96).attr('class', 'lbl-sm').style('letter-spacing', '.1em').style('font-weight', 700).text('DATA CENTER');
+  box(gO, 330, 110, 430, 400, 'VPS · servidor virtual alugado', 'IP ' + VPS, { stroke: '#f6c6c0' });
+  pill(gO, 545, 200, 290, 'proxy reverso (Caddy) · porta 443', C.coral, { h: 40, sub: 'HTTPS + escolhe o destino pelo nome' });
+  const conts = [
+    { x: 405, n: 'nginx :12360', s: 'esta página', c: C.teal, hl: true },
+    { x: 545, n: 'site B :12300', s: 'outro site', c: C.grey },
+    { x: 685, n: 'API C :12350', s: 'outro serviço', c: C.grey }
+  ];
+  conts.forEach(k => {
+    const g = gO.append('g').attr('transform', `translate(${k.x},320)`);
+    g.append('rect').attr('x', -62).attr('y', -30).attr('width', 124).attr('height', 60).attr('rx', 8).attr('fill', '#fff').attr('stroke', k.c).attr('stroke-width', k.hl ? 2.6 : 1.6).attr('stroke-dasharray', k.hl ? null : '4 4');
+    g.append('text').attr('y', -4).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '11.5px').style('font-weight', 600).style('fill', k.hl ? C.teal : C.muted).text(k.n);
+    g.append('text').attr('y', 14).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text(k.s);
+    gO.append('line').attr('x1', 545).attr('y1', 222).attr('x2', k.x).attr('y2', 288).attr('stroke', k.hl ? C.teal : '#d8d2c6').attr('stroke-width', k.hl ? 2.4 : 1.4).attr('stroke-dasharray', k.hl ? null : '4 4');
+  });
+  gO.append('text').attr('x', 545).attr('y', 380).attr('text-anchor', 'middle').attr('class', 'lbl-sm').text('cada site/serviço roda num container (processo isolado)');
+  ['index.html', 'styles.css', 'app.js'].forEach((f, i) => {
+    const g = gO.append('g').attr('transform', `translate(${365 + i * 135},440)`);
+    icon(g, 'doc', C.teal, .8);
+    g.append('text').attr('x', 18).attr('y', 5).attr('class', 'mono').style('font-size', '11.5px').text(f);
+  });
+  gO.append('line').attr('x1', 405).attr('y1', 352).attr('x2', 405).attr('y2', 420).attr('stroke', C.teal).attr('stroke-width', 1.6).attr('stroke-dasharray', '3 4');
+  const p1 = gO.append('path').attr('d', 'M105,290 H190').attr('fill', 'none');
+  const p2 = gO.append('path').attr('d', 'M240,290 C300,290 320,200 400,200').attr('fill', 'none');
+  const p3 = gO.append('path').attr('d', 'M545,222 L405,292').attr('fill', 'none');
+  const hostLbl = gO.append('text').attr('x', 150).attr('y', 240).attr('text-anchor', 'middle').attr('class', 'mono').style('font-size', '11px').style('fill', C.coral);
+  async function hostLoop(tk) {
+    while (run.alive(tk)) {
+      hostLbl.style('fill', C.coral); typeText(hostLbl, 'GET /  Host: redes-aplicacao.r0b14.com', 700);
+      for (const p of [p1, p2, p3]) {
+        const pk = envelope(gO, C.coral);
+        await moveAlong(pk, p.node(), 800);
+        pk.remove(); if (!run.alive(tk)) return;
+      }
+      await sleep(300);
+      hostLbl.style('fill', C.teal); typeText(hostLbl, '200 OK  ·  index.html', 500);
+      for (const p of [p3, p2, p1]) {
+        const pk = envelope(gO, C.teal);
+        const L0 = p.node().getTotalLength();
+        await end(pk.transition().duration(700).ease(d3.easeCubicInOut).attrTween('transform', () => t => { const q = p.node().getPointAtLength((1 - t) * L0); return `translate(${q.x},${q.y})`; }));
+        pk.remove(); if (!run.alive(tk)) return;
+      }
+      await sleep(1200);
+    }
+  }
+
+  /* ---- 8. sequência ---- */
+  const gQ = L.seq;
+  const X = { nav: 110, dns: 400, web: 690 };
+  [['nav', 'navegador', 'laptop', C.ink], ['dns', 'servidor DNS', 'db', C.violet], ['web', 'servidor web', 'server', C.coral]].forEach(([k, n, t, c]) => {
+    const g = gQ.append('g').attr('transform', `translate(${X[k]},40)`); icon(g, t, c, .9);
+    g.append('text').attr('y', 38).attr('text-anchor', 'middle').attr('class', 'lbl').style('font-weight', 600).text(n);
+    gQ.append('line').attr('x1', X[k]).attr('x2', X[k]).attr('y1', 92).attr('y2', 585).attr('stroke', C.line).attr('stroke-width', 2);
+  });
+  const msgs = [
+    { ph: '① DNS', c: C.violet, a: 'nav', b: 'dns', t: 'qual o IP de redes-aplicacao.r0b14.com?' },
+    { c: C.violet, a: 'dns', b: 'nav', t: VPS },
+    { ph: '② TCP', c: C.ink2, a: 'nav', b: 'web', t: 'SYN' },
+    { c: C.ink2, a: 'web', b: 'nav', t: 'SYN-ACK' },
+    { c: C.ink2, a: 'nav', b: 'web', t: 'ACK' },
+    { ph: '③ TLS', c: C.gold, a: 'nav', b: 'web', t: 'ClientHello' },
+    { c: C.gold, a: 'web', b: 'nav', t: 'ServerHello + certificado' },
+    { ph: '④ HTTP', c: C.teal, a: 'nav', b: 'web', t: 'GET / HTTP/1.1' },
+    { c: C.teal, a: 'web', b: 'nav', t: '200 OK + HTML' },
+    { ph: '⑥ objetos', c: C.coral, a: 'nav', b: 'web', t: 'GET styles.css, app.js, fontes...' },
+    { c: C.coral, a: 'web', b: 'nav', t: '200 OK (×3)' }
+  ];
+  const gMsg = gQ.append('g');
+  function seqAnim() {
+    gMsg.selectAll('*').remove();
+    msgs.forEach((m, i) => {
+      const y = 108 + i * 43, x1 = X[m.a], x2 = X[m.b], dir = Math.sign(x2 - x1);
+      const d = `M${x1 + dir * 4},${y} L${x2 - dir * 6},${y + 22}`;
+      drawArrow(gMsg, d, m.c, { delay: i * 380, dur: 360, width: 2 });
+      const tx = gMsg.append('text').attr('x', (x1 + x2) / 2).attr('y', y - 1).attr('class', 'halo mono').attr('text-anchor', 'middle').style('font-size', '11px').style('fill', m.c).text(m.t).attr('opacity', 0);
+      tx.transition().delay(i * 380 + 220).duration(300).attr('opacity', 1);
+      if (m.ph) {
+        const p = gMsg.append('text').attr('x', 12).attr('y', y + 16).attr('class', 'lbl-sm').style('font-weight', 700).style('fill', m.c).text(m.ph).attr('opacity', 0);
+        p.transition().delay(i * 380).duration(300).attr('opacity', 1);
+      }
+    });
+    const tot = gMsg.append('text').attr('x', 780).attr('y', 590).attr('text-anchor', 'end').attr('class', 'lbl-sm').text('tempo ↓  ·  ⑤ o navegador monta a página enquanto os objetos chegam').attr('opacity', 0);
+    tot.transition().delay(msgs.length * 380).duration(400).attr('opacity', 1);
+  }
+
+  const show = { 0: 'hosts', 1: 'proc', 2: 'proc', 3: 'sock', 4: 'api', 5: 'enc', 6: 'dom', 7: 'hosp', 8: 'seq' };
+  return {
+    step(i) {
+      const tk = run.next();
+      gPk.selectAll('*').interrupt().remove();
+      gS.selectAll('.anim').interrupt().remove();
+      gO.selectAll('.anim').interrupt().remove();
+      gBits.selectAll('*').interrupt().remove();
+      Object.entries(L).forEach(([k, g]) => fadeTo(g, show[i] === k ? 1 : 0, 400));
+      if (i === 0) {
+        HS.forEach((h, k) => {
+          typeText(hostIp[k], 'IP ' + h.ip, 500, 300 + k * 350);
+          hostRing[k].attr('opacity', 0).attr('r', 36).transition().delay(300 + k * 350).duration(700).attr('opacity', .8).attr('r', 48).transition().duration(500).attr('opacity', 0);
+        });
+        hNote.attr('opacity', 0).transition().delay(1800).duration(400).attr('opacity', 1);
+      }
+      if (i === 1 || i === 2) {
+        cpuLoop(tk);
+        fadeTo(gPorts, i === 2 ? 1 : 0, 400);
+        fadeTo(progLine, i === 1 ? 1 : 0, 400);
+        fadeTo(portNote, i === 2 ? 1 : 0, 400);
+        if (i === 2) portLoop(tk);
+      }
+      if (i === 3) sockLoop(tk);
+      if (i === 4) { codeLn.forEach(b => b.attr('opacity', 0)); apiCall.selectAll('*').remove(); apiRet.selectAll('*').remove(); webReq.selectAll('*').remove(); webRes.selectAll('*').remove(); apiLoop(tk); webLoop(tk); }
+      if (i === 5) { gPkt.selectAll('*').remove(); encLoop(tk); }
+      if (i === 6) domAnim(tk);
+      if (i === 7) hostLoop(tk);
+      if (i === 8) seqAnim();
+    }
+  };
+}
+
+/* ---------- widget: desmonte uma URL ---------- */
+function widgetUrl() {
+  const inp = document.getElementById('url-in'), bar = document.getElementById('url-bar');
+  const info = document.getElementById('url-info'), flow = document.getElementById('url-flow');
+  const COMPOSITE = ['com', 'org', 'gov', 'edu', 'net', 'ac', 'co'];
+  const INFO = {
+    scheme: (v) => ({ h: 'Protocolo (esquema)', c: 'teal', b: v === 'https' ? '<b>https</b> = HTTP por cima do <b>TLS</b> (criptografado). É o protocolo da <b>camada de aplicação</b> que o navegador vai falar com o servidor. Porta padrão: 443.' : v === 'http' ? '<b>http</b> = HTTP sem criptografia. Qualquer um no caminho pode ler as mensagens. Porta padrão: 80.' : `<b>${v}</b>: o esquema diz qual protocolo de aplicação usar para buscar o recurso.` }),
+    sub: (v) => ({ h: 'Subdomínio', c: 'violet', b: `<b>${v}</b> é um nome criado pelo dono do domínio, sem custo extra. Cada subdomínio pode apontar para um IP diferente (um registro DNS por nome).` }),
+    dom: (v) => ({ h: 'Domínio registrado', c: 'coral', b: `<b>${v}</b> é a parte <em>alugada</em> num registrador. Quem o registra controla os servidores DNS autoritativos dele e pode criar subdomínios à vontade.` }),
+    tld: (v) => ({ h: 'TLD (domínio de topo)', c: 'teal', b: `<b>.${v}</b> é o nível mais alto abaixo da raiz. Os servidores TLD sabem quais servidores autoritativos respondem por cada domínio dentro de <b>.${v}</b>.` }),
+    local: (v) => ({ h: 'Host especial', c: 'violet', b: v === 'localhost' ? '<b>localhost</b> é o próprio computador (IP <code>127.0.0.1</code>). A requisição nem sai da máquina: cliente e servidor são dois <em>processos</em> do mesmo host.' : `<b>${v}</b> já é um endereço IP, então não há consulta ao DNS.` }),
+    port: (v, implicit) => ({ h: 'Porta', c: 'gold', b: implicit ? `Não aparece na URL, mas está lá: <b>${v}</b> é a porta padrão do protocolo. Ela identifica o <em>processo</em> servidor dentro do host.` : `<b>${v}</b> foi escrita explicitamente. É o número que identifica o <em>processo</em> servidor dentro do host (o “apartamento” no prédio).` }),
+    path: (v) => ({ h: 'Caminho', c: 'coral', b: `<b>${v}</b> diz <em>qual recurso</em> você quer. Vai na primeira linha da requisição HTTP: <code>GET ${v} HTTP/1.1</code>. O servidor decide o que fazer com ele: devolver um arquivo, consultar um banco, rodar código.` }),
+    query: (v) => ({ h: 'Parâmetros (query string)', c: 'gold', b: `<b>${v}</b>: pares <code>chave=valor</code> separados por <code>&amp;</code>. É assim que muitas <b>APIs web</b> recebem argumentos, como uma chamada de função pela rede.` }),
+    frag: (v) => ({ h: 'Fragmento', c: 'violet', b: `<b>${v}</b> <em>nunca é enviado ao servidor</em>. O navegador usa sozinho, por exemplo para rolar até um trecho da página.` })
+  };
+  let cur = null;
+  function parts(u) {
+    const out = [];
+    const scheme = u.protocol.replace(':', '');
+    out.push({ k: 'scheme', s: scheme, l: 'protocolo' }, { k: 'sep', s: '://' });
+    const host = u.hostname;
+    const isIp = /^[\d.]+$/.test(host) || host.includes(':');
+    if (host === 'localhost' || isIp) out.push({ k: 'local', s: host, l: isIp ? 'IP' : 'host local' });
+    else {
+      const lab = host.split('.');
+      let tl = 1;
+      if (lab.length >= 3 && lab[lab.length - 1].length === 2 && COMPOSITE.includes(lab[lab.length - 2])) tl = 2;
+      const tld = lab.slice(-tl).join('.'), dom = lab[lab.length - tl - 1], sub = lab.slice(0, lab.length - tl - 1).join('.');
+      if (sub) out.push({ k: 'sub', s: sub, l: 'subdomínio' }, { k: 'sep', s: '.' });
+      if (dom) out.push({ k: 'dom', s: dom, l: 'domínio' }, { k: 'sep', s: '.' });
+      out.push({ k: 'tld', s: tld, l: 'TLD' });
+    }
+    const def = { 'https:': '443', 'http:': '80', 'ftp:': '21', 'ws:': '80', 'wss:': '443' }[u.protocol];
+    if (u.port) out.push({ k: 'port', s: ':' + u.port, l: 'porta', v: u.port });
+    else if (def) out.push({ k: 'port', s: ':' + def, l: 'porta (implícita)', v: def, ghost: true });
+    out.push({ k: 'path', s: u.pathname || '/', l: 'caminho' });
+    if (u.search) out.push({ k: 'query', s: u.search, l: 'parâmetros' });
+    if (u.hash) out.push({ k: 'frag', s: u.hash, l: 'fragmento' });
+    return out;
+  }
+  function select(p, el) {
+    bar.querySelectorAll('.up').forEach(x => x.classList.toggle('on', x === el));
+    const f = INFO[p.k](esc(p.k === 'port' ? p.v : p.s.replace(/^:/, '')), p.ghost);
+    info.innerHTML = `<h4 class="hl-${f.c}">${f.h}</h4><p>${f.b}</p>`;
+    cur = p.k;
+  }
+  function render() {
+    let u;
+    try { u = new URL(inp.value.trim()); } catch (e) {
+      bar.innerHTML = '<span class="hint">URL inválida. Comece com <code>https://</code> ou <code>http://</code>.</span>';
+      flow.innerHTML = ''; return;
+    }
+    const ps = parts(u);
+    bar.innerHTML = '';
+    ps.forEach((p, i) => {
+      const s = document.createElement('span');
+      if (p.k === 'sep') { s.className = 'usep'; s.textContent = p.s; bar.appendChild(s); return; }
+      s.className = `up up-${p.k}${p.ghost ? ' ghost' : ''}`;
+      s.style.animationDelay = (i * 45) + 'ms';
+      s.innerHTML = `<b>${esc(p.s)}</b><i>${p.l}</i>`;
+      s.tabIndex = 0;
+      s.addEventListener('click', () => select(p, s));
+      s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(p, s); } });
+      bar.appendChild(s);
+    });
+    const first = [...bar.querySelectorAll('.up')].find(x => x.classList.contains('up-' + (cur || 'scheme'))) || bar.querySelector('.up');
+    if (first) first.click();
+    const host = esc(u.hostname), local = host === 'localhost', ip = /^[\d.]+$/.test(host);
+    const pth = esc(u.pathname + u.search), hash = esc(u.hash);
+    const port = u.port || ({ 'https:': '443', 'http:': '80' }[u.protocol] || '?');
+    const steps = [];
+    if (local) steps.push(`<b>localhost</b> vira <code>127.0.0.1</code> direto, sem DNS: o servidor é outro processo nesta mesma máquina.`);
+    else if (ip) steps.push(`O host já é um IP (<code>${host}</code>), então não há consulta ao DNS.`);
+    else steps.push(`Pergunta ao <b>DNS</b>: “qual é o IP de <code>${host}</code>?” (normalmente por UDP, porta 53; a resposta pode vir do cache).`);
+    if (u.protocol === 'https:') steps.push(`Abre uma conexão <b>TCP</b> (ou QUIC, no HTTP/3) com esse IP na porta <b>${port}</b> e negocia a criptografia com <b>TLS</b>.`);
+    else steps.push(`Abre uma conexão <b>TCP</b> com esse IP na porta <b>${port}</b>. Sem TLS: tudo trafega em texto puro.`);
+    steps.push(`Escreve no socket: <code>GET ${pth} HTTP/1.1</code> e o cabeçalho <code>Host: ${host}</code>, que permite a um mesmo servidor hospedar vários sites.`);
+    steps.push('O processo servidor responde, por exemplo <code>200 OK</code> com HTML ou JSON, e o navegador pede os demais objetos.');
+    if (u.hash) steps.push(`O fragmento <code>${hash}</code> fica só no navegador, que rola até ele.`);
+    flow.innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+  }
+  inp.addEventListener('input', () => { document.querySelectorAll('#url-ex button').forEach(b => b.classList.remove('on')); render(); });
+  segment('#url-ex', b => { inp.value = b.dataset.u; cur = null; render(); });
+  render();
+}
+
+/* ---------- glossário + dicas flutuantes ---------- */
+const G = {
+  host: { t: 'Host', c: 'teal', d: 'Qualquer dispositivo na borda da rede que roda aplicações: notebook, celular, servidor.', a: 'Uma casa na rua da Internet. O IP é o endereço dela.' },
+  ip: { t: 'Endereço IP', c: 'teal', d: 'Número que identifica um host na rede, como 189.24.29.107 (IPv4) ou 2804:…(IPv6).', a: 'O CEP + número da casa. Os roteadores usam isso para levar o pacote até lá.' },
+  processo: { t: 'Processo', c: 'violet', d: 'Um programa em execução, com memória própria e um PID. Quem conversa na rede são processos.', a: 'O morador da casa. Uma casa (host) pode ter muitos moradores.' },
+  porta: { t: 'Porta', c: 'gold', d: 'Número de 16 bits (0–65535) que identifica o processo destino dentro do host.', a: 'O número do apartamento. 443 = HTTPS, 53 = DNS, 25 = SMTP.' },
+  socket: { t: 'Socket', c: 'gold', d: 'A interface entre o processo de aplicação e o transporte (TCP/UDP), oferecida pelo sistema operacional.', a: 'A porta da frente do apartamento: você entrega a carta ali e o correio faz o resto.' },
+  api: { t: 'API', c: 'coral', d: 'Contrato de funções e regras que um software oferece para outro usar sem conhecer o código interno.', a: 'O cardápio do restaurante: você pede pelo nome do prato, sem entrar na cozinha.' },
+  protocolo: { t: 'Protocolo', c: 'coral', d: 'Regras de formato e ordem das mensagens trocadas e das ações tomadas ao enviá-las ou recebê-las.', a: 'A etiqueta de uma conversa: “alô” → “alô, quem fala?” → …' },
+  camada: { t: 'Camada de aplicação', c: 'teal', d: 'A camada do topo, onde ficam os protocolos que as aplicações usam: HTTP, DNS, SMTP, IMAP…', a: 'O conteúdo da carta. As outras camadas são o envelope, o carteiro e a estrada.' },
+  dominio: { t: 'Domínio', c: 'violet', d: 'Nome hierárquico e legível (r0b14.com) que o DNS traduz para endereços IP.', a: 'O nome do contato na agenda; o IP é o número de telefone.' },
+  dns: { t: 'DNS', c: 'violet', d: 'Banco de dados distribuído e hierárquico que traduz nomes em IPs (e outros registros: MX, CNAME…).', a: 'A lista telefônica da Internet, espalhada por milhares de servidores.' },
+  hospedagem: { t: 'Hospedagem', c: 'coral', d: 'Manter um serviço rodando num host sempre ligado, com IP fixo: VPS, nuvem, compartilhada, serverless.', a: 'Alugar uma loja num ponto fixo e movimentado em vez de vender em casa.' },
+  servidor: { t: 'Servidor', c: 'coral', d: 'Processo (e, por extensão, o host) que espera ser contatado e atende pedidos.', a: 'O balcão de atendimento que fica aberto esperando clientes.' },
+  cliente: { t: 'Cliente', c: 'teal', d: 'Processo que inicia a comunicação, como o navegador que pede uma página.', a: 'Quem chega no balcão e faz o pedido.' }
+};
+function glossary() {
+  const grid = document.getElementById('gloss');
+  Object.values(G).forEach(g => {
+    const card = document.createElement('button');
+    card.className = 'gcard'; card.style.setProperty('--c', `var(--${g.c})`);
+    card.innerHTML = `<span class="gin"><span class="gf"><b>${g.t}</b><span>${g.d}</span></span><span class="gb"><em>Analogia</em><span>${g.a}</span></span></span>`;
+    card.addEventListener('click', () => card.classList.toggle('flip'));
+    grid.appendChild(card);
+  });
+  const tip = document.createElement('div'); tip.className = 'tip'; document.body.appendChild(tip);
+  const showTip = el => {
+    const g = G[el.dataset.g]; if (!g) return;
+    tip.innerHTML = `<b class="hl-${g.c}">${g.t}</b>${g.d}`;
+    const r = el.getBoundingClientRect();
+    tip.classList.add('on');
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
+    tip.style.top = (r.top + window.scrollY - tip.offsetHeight - 10) + 'px';
+  };
+  document.querySelectorAll('.term').forEach(el => {
+    el.tabIndex = 0;
+    el.addEventListener('mouseenter', () => showTip(el));
+    el.addEventListener('focus', () => showTip(el));
+    el.addEventListener('mouseleave', () => tip.classList.remove('on'));
+    el.addEventListener('blur', () => tip.classList.remove('on'));
+  });
+}
+
+/* ---------- revelação ao rolar ---------- */
+function reveal() {
+  const els = document.querySelectorAll('main > .prose, main > .widget, main > .section-title, main > .gloss-grid, main > .section-sub');
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+  els.forEach(el => { el.classList.add('reveal'); io.observe(el); });
 }
 
 /* =====================================================================
@@ -1548,6 +2225,9 @@ function widgetSock() {
  * ===================================================================== */
 function quiz() {
   const Q = [
+    { q: 'Um pacote chegou ao host 189.24.29.107. O que o sistema operacional usa para decidir qual processo deve recebê-lo?', o: ['O endereço MAC', 'O número de porta', 'O nome de domínio', 'O PID do processo'], a: 1, e: 'O IP leva o pacote até o host; dentro dele, o número de porta (ex.: 443) identifica o socket e, portanto, o processo. O PID é interno ao sistema e não viaja na rede.' },
+    { q: 'Na URL https://redes-aplicacao.r0b14.com/index.html#cache, qual parte NÃO é enviada ao servidor?', o: ['redes-aplicacao', '/index.html', '#cache', 'https'], a: 2, e: 'O fragmento (#cache) fica só no navegador. O caminho vai na linha de requisição (GET /index.html) e o nome vai no cabeçalho Host.' },
+    { q: 'Qual frase descreve melhor a relação entre socket e API?', o: ['São a mesma coisa', 'O socket é oferecido por meio de uma API do sistema operacional (socket, connect, send, recv)', 'API só existe na Web', 'O socket é um tipo de servidor'], a: 1, e: 'A API de sockets é o conjunto de funções que o SO oferece; o socket é a “porta” criada por ela, pela qual o processo envia e recebe mensagens.' },
     { q: 'Uma página tem um HTML base e 10 imagens pequenas. Usando HTTP não persistente, sem conexões paralelas, quantos RTTs são necessários (ignorando transmissão)?', o: ['3', '11', '22', '12'], a: 2, e: 'Cada um dos 11 objetos (HTML + 10 imagens) precisa de 2 RTT (abrir TCP + requisição/resposta): 11 × 2 = 22 RTT.' },
     { q: 'No exemplo do cache com taxa de acerto de 0,4, qual é a utilização do enlace de acesso de 1,54 Mbps?', o: ['0,97', '0,58', '0,40', '0,0097'], a: 1, e: 'Só 60% do tráfego passa pelo enlace: 0,6 × 1,50 = 0,9 Mbps; 0,9 / 1,54 ≈ 0,58. Isso dá atraso de fila baixo e atraso médio ≈ 1,2 s.' },
     { q: 'Em uma consulta DNS iterativa, quem contata sucessivamente a raiz, o TLD e o servidor autoritativo?', o: ['O host solicitante', 'O servidor raiz', 'O servidor DNS local', 'O servidor TLD'], a: 2, e: 'Na iterativa, cada servidor responde “pergunte a fulano”, e é o DNS local quem faz cada nova consulta. Na recursiva a responsabilidade é repassada adiante.' },
@@ -1582,12 +2262,17 @@ function progress() {
   window.addEventListener('scroll', f, { passive: true }); f();
 }
 function init() {
-  progress();
-  hero();
-  const vizzes = { principios: vizPrincipios(), http: vizHttp(), cookies: vizCookies(), dns: vizDns() };
-  document.querySelectorAll('.scrolly').forEach(s => setupScrolly(s, vizzes[s.dataset.viz]));
-  widgetRtt(); widgetMsg(); widgetCache(); widgetHol(); widgetMail();
-  widgetDns(); rrCards(); widgetDash(); widgetCdn(); widgetSock(); quiz();
+  // cada parte isolada: um erro numa visualização não derruba as outras
+  const safe = (name, fn) => { try { return fn(); } catch (e) { console.error('[' + name + ']', e); } };
+  safe('progress', progress);
+  safe('hero', hero);
+  const makers = { fundamentos: vizFundamentos, principios: vizPrincipios, http: vizHttp, cookies: vizCookies, dns: vizDns };
+  document.querySelectorAll('.scrolly').forEach(s => {
+    const viz = safe('viz-' + s.dataset.viz, () => makers[s.dataset.viz] && makers[s.dataset.viz]());
+    if (viz) safe('scrolly-' + s.dataset.viz, () => setupScrolly(s, viz));
+  });
+  [widgetUrl, glossary, reveal, widgetRtt, widgetMsg, widgetCache, widgetHol, widgetMail,
+   widgetDns, rrCards, widgetDash, widgetCdn, widgetSock, quiz].forEach(f => safe(f.name, f));
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
